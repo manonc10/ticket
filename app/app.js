@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const LS = 'ticket_v1';
 const API = '/api/room';
 const IMG = 'https://image.tmdb.org/t/p/';
@@ -73,7 +73,13 @@ const meta = (t) => {
 };
 const genres = (t) => t.g.slice(0, 3).map(GNAME).join(', ');
 const where = (t, provs) => { const mine = t.a.filter((p) => !provs || provs.includes(p)); return (mine.length ? mine : t.a).map(pname).filter(Boolean).slice(0, 2).join(', '); };
-const img = (t, size) => `<img src="${IMG}${size}${t.p}" alt="" loading="lazy">`;
+const img = (t, size, now) => `<img src="${IMG}${size}${t.p}" alt="" decoding="async" ${now ? 'fetchpriority="high"' : 'loading="lazy"'}>`;
+const warmed = new Set();
+function warm(keys, size) { for (const k of keys) { const t = BYK[k]; if (!t) continue; const u = IMG + size + t.p; if (warmed.has(u)) continue; warmed.add(u); const im = new Image(); im.decoding = 'async'; im.src = u; } }
+const ERAS = [['any', 'Toutes les époques', 'Any era'], ['new', 'Depuis 2020', 'Since 2020'], ['mid', '2000 à 2019', '2000 to 2019'], ['old', 'Avant 2000', 'Before 2000']];
+const eraOk = (t, e) => !e || e === 'any' || (e === 'new' ? t.y >= 2020 : e === 'mid' ? t.y >= 2000 && t.y < 2020 : t.y > 0 && t.y < 2000);
+const LENS = [['any', 'Toutes les durées', 'Any length'], ['90', 'Moins de 1 h 30', 'Under 1 h 30'], ['120', 'Moins de 2 h', 'Under 2 h'], ['long', '2 h et plus', '2 h and over']];
+const lenOk = (t, l) => !l || l === 'any' || t.t !== 'm' || (l === 'long' ? t.r >= 120 : t.r > 0 && t.r < +l);
 
 const bayes = (t) => (t.v * t.vc + 6.5 * 300) / (t.vc + 300);
 const has = (t, ...gs) => gs.some((g) => t.g.includes(g));
@@ -105,6 +111,7 @@ function pick(ctx, n = 20) {
     const k = key(t);
     if (ex.has(k) || !t.a.some((p) => provs.has(p)) || t.g.some((g) => never.has(g))) continue;
     if (ctx.since && t.y < ctx.since) continue;
+    if (!eraOk(t, ctx.era)) continue;
     if (ctx.type === 'movie' && t.t !== 'm') continue;
     if (ctx.type === 'tv' && t.t !== 's') continue;
     if (ctx.time === 'ep' && ctx.type !== 'movie' && t.t !== 's') continue;
@@ -134,8 +141,8 @@ let ui = { screen: 'home' };
 let stack = [];
 let deck = null, room = null, pollT = null, toastT = null;
 const app = document.getElementById('app');
-function go(screen, extra, replace) { if (!replace) stack.push(ui); ui = Object.assign({ screen }, extra || {}); render(true); }
-function back() { ui = stack.pop() || { screen: 'home' }; render(true); }
+function go(screen, extra, replace) { ui.sy = window.scrollY; if (!replace) stack.push(ui); ui = Object.assign({ screen }, extra || {}); render(true); }
+function back() { ui = stack.pop() || { screen: 'home' }; render(true); if (ui.sy) window.scrollTo(0, ui.sy); }
 function home() { stack = []; ui = { screen: 'home' }; render(true); }
 function toast(msg) { clearTimeout(toastT); let el = document.querySelector('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); } el.textContent = msg; toastT = setTimeout(() => el.remove(), 3200); }
 
@@ -161,7 +168,7 @@ const SCREENS = {
   },
   home() {
     const p = S.pending && S.pending.k;
-    return `<h1 class="h1 big" style="margin-top:20px">${L('On regarde quoi ce soir ?', 'What are we watching tonight?')}</h1><div class="tk hero"><div class="pic">${bucket(160)}</div><div class="perf"></div><div style="padding:16px">${cta(L('C’est parti', 'Let’s go'), 'start').replace('class="cta"', 'class="cta onw"')}</div></div><div class="tiles"><button class="tk tile" data-a="group"><b>${L('À plusieurs', 'Group night')}</b><span>${S.room ? L('Soirée ', 'Room ') + esc(S.room) : L('Créer ou rejoindre', 'Create or join')}</span></button><button class="tk tile" data-a="favs"><b>${L('Mes favoris', 'Saved')}</b><span>${nt(S.favs.length)}</span></button></div>${p ? `<div class="push"><button class="rowl" data-a="rate" data-k="${p}" style="border-top:1px solid #E5D9BD"><span>${esc(S.pending.ti)}</span><span class="v" style="font-weight:700;color:#CF2F23">${L('Noter', 'Rate')}${CHEV}</span></button></div>` : ''}`;
+    return `<h1 class="h1 big" style="margin-top:20px">${L('On regarde quoi ce soir ?', 'What are we watching tonight?')}</h1><div class="tk hero"><div class="pic">${bucket(160)}</div><div class="perf"></div><div style="padding:16px">${cta(L('C’est parti', 'Let’s go'), 'start').replace('class="cta"', 'class="cta onw"')}</div></div><div class="tiles"><button class="tk tile" data-a="group"><b>${L('À plusieurs', 'Group night')}</b><span>${S.room ? L('Soirée ', 'Room ') + esc(S.room) : L('Créer ou rejoindre', 'Create or join')}</span></button><button class="tk tile" data-a="favs"><b>${L('Mes favoris', 'Saved')}</b><span>${nt(S.favs.length)}</span></button></div><button class="tk tile wide" data-a="lists"><b>${L('Les listes', 'Lists')}</b><span>${L('100 meilleurs films, séries, animation, Noël', 'Top 100 films, series, animation, Christmas')}</span></button>${p ? `<div class="push"><button class="rowl" data-a="rate" data-k="${p}" style="border-top:1px solid #E5D9BD"><span>${esc(S.pending.ti)}</span><span class="v" style="font-weight:700;color:#CF2F23">${L('Noter', 'Rate')}${CHEV}</span></button></div>` : ''}`;
   },
   questions() {
     const q = ui.q, steps = ui.steps, i = ui.i, n = steps.length, id = steps[i];
@@ -169,6 +176,7 @@ const SCREENS = {
     if (id === 'who') return stepTop(i, n, L('Qui regarde ?', 'Who is watching?'), i > 0) + `<div class="opts">${o('solo', 'Moi', 'Just me', q.who === 'solo')}${o('duo', 'À deux', 'Two of us', q.who === 'duo')}${o('friends', 'Entre amis', 'Friends', q.who === 'friends')}${o('family', 'En famille', 'Family', q.who === 'family')}</div>`;
     if (id === 'type') return stepTop(i, n, L('Film ou série ?', 'Film or series?'), i > 0) + `<div class="opts">${o('movie', 'Film', 'Film', q.type === 'movie')}${o('tv', 'Série', 'Series', q.type === 'tv')}${o('any', 'Peu importe', 'Either', q.type === 'any')}</div>`;
     if (id === 'time') return stepTop(i, n, L('Combien de temps ?', 'How much time?'), i > 0) + `<div class="opts">${q.type === 'movie' ? o('ep', 'Moins de 1 h 40', 'Under 1 h 40', q.time === 'ep') : o('ep', 'Un épisode', 'One episode', q.time === 'ep')}${o('2h', 'Moins de 2 h', 'Under 2 h', q.time === '2h')}${o('all', 'Toute la soirée', 'All evening', q.time === 'all')}</div>`;
+    if (id === 'era') return stepTop(i, n, L('Quelle époque ?', 'Which era?'), i > 0) + `<div class="opts">${ERAS.map((e) => o(e[0], e[1], e[2], q.era === e[0])).join('')}</div>`;
     return stepTop(i, n, L('Envie de quoi ?', 'In the mood for?'), i > 0) + `<div class="opts two">${MOODS.map((m) => `<button class="opt ${q.moods.includes(m[0]) ? 'on' : ''}" data-a="mood" data-v="${m[0]}">${L(m[1], m[2])}</button>`).join('')}</div><div class="push">${cta(ui.forGroup ? L('Créer la soirée', 'Create the room') : L('Voir 20 propositions', 'Show 20 picks'), 'qdone')}</div>`;
   },
   deck() {
@@ -176,7 +184,7 @@ const SCREENS = {
     if (!t) return `<div class="empty">${L('Plus rien à proposer.', 'Nothing left to suggest.')}</div>`;
     const fav = S.favs.includes(k);
     return `<div class="deckbar"><div>${d.i + 1} / ${d.keys.length}</div><button class="link" data-a="${d.mode === 'group' ? 'room' : 'results'}">${d.mode === 'group' ? L('Voir la soirée', 'See the room') : L('Arrêter et voir mes oui', 'Stop and see my picks')}</button></div>
-<div class="deck"><div class="under"></div><div class="tk card" id="card"><div class="ph">${img(t, 'w500')}<div class="badge">${esc(where(t, d.providers))}</div><div class="stamp y">${L('OUI', 'YES')}</div><div class="stamp n">${L('NON', 'NO')}</div></div><div class="perf"></div><div class="inf"><div class="ttl">${esc(title(t))}</div><div class="meta">${esc(meta(t))} · ${esc(genres(t))}</div>${t.c.length ? `<div class="mut">${L('Avec', 'With')} ${esc(t.c.slice(0, 3).map((c) => c[0]).join(', '))}</div>` : ''}<div class="syn">${esc(syn(t))}</div><button class="link" data-a="fiche" data-k="${k}" data-from="deck">${L('Fiche +', 'More +')}</button></div></div></div>
+<div class="deck"><div class="under"></div><div class="tk card" id="card"><div class="ph" style="background-image:url(${IMG}w154${t.p})">${img(t, 'w500', true)}<div class="badge">${esc(where(t, d.providers))}</div><div class="stamp y">${L('OUI', 'YES')}</div><div class="stamp n">${L('NON', 'NO')}</div></div><div class="perf"></div><div class="inf"><div class="ttl">${esc(title(t))}</div><div class="meta">${esc(meta(t))} · ${esc(genres(t))}</div>${t.c.length ? `<div class="mut">${L('Avec', 'With')} ${esc(t.c.slice(0, 3).map((c) => c[0]).join(', '))}</div>` : ''}<div class="syn">${esc(syn(t))}</div><button class="link" data-a="fiche" data-k="${k}" data-from="deck">${L('Fiche +', 'More +')}</button></div></div></div>
 <div class="acts"><button class="rb n" data-a="vote" data-v="no"><i>${XIC}</i>${L('Non', 'No')}</button><button class="rb l" data-a="vote" data-v="later"><i>${HEART(26, fav ? '#CF2F23' : 'none')}</i>${L('Plus tard', 'Later')}</button><button class="rb y" data-a="vote" data-v="yes"><i>${CHECK(26, '#FFFFFF')}</i>${L('Oui', 'Yes')}</button></div>
 <div class="under2"><button class="link" data-a="vote" data-v="seen">${L('Déjà vu', 'Seen it')}</button><button class="link" data-a="favs">${L('Mes favoris', 'Saved')}</button></div>`;
   },
@@ -237,6 +245,18 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
     const wait = done.length < ms.length ? `<div class="sub" style="text-align:center">${done.length} ${done.length > 1 ? L('votes reçus sur', 'votes in out of') : L('vote reçu sur', 'vote in out of')} ${ms.length}</div>` : '';
     return (rows.length ? ranking(rows, { ms, total: done.length }) : `<h1 class="h1">${L('Aucun oui', 'No yes yet')}</h1>`) + wait + members + `<div class="push">${host ? `<button class="btn2" data-a="gagain">${L('20 autres propositions', '20 more picks')}</button>` : ''}${leave}</div>`;
   },
+  lists() {
+    const row = (id, label) => `<button class="rowl" data-a="toplist" data-id="${id}"><span>${esc(label)}</span>${CHEV}</button>`;
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Les listes', 'Lists')}</h1><div class="rows" style="margin-top:14px">${LISTS.map((l) => row(l[0], L(l[1], l[2]))).join('')}</div><div class="lab">${L('Les 100 meilleurs par genre', 'Top 100 by genre')}</div><div class="rows">${GEN.filter((g) => !S.never.includes(g[0])).map((g) => row('g:' + g[0], L(g[1], g[2]))).join('')}</div>`;
+  },
+  toplist() {
+    const f = ui.f, keys = listKeys(ui.id, f), mixed = listMixed(ui.id), films = mixed ? f.ty !== 's' : ui.id !== 'series';
+    const grp = (name, list, cur) => `<div class="chips fl">${list.map((c) => `<button class="chip sm ${cur === c[0] ? 'on' : ''}" data-a="lf" data-n="${name}" data-v="${c[0]}">${L(c[1], c[2])}</button>`).join('')}</div>`;
+    const nf = (f.era !== 'any') + (f.len !== 'any') + (f.ty !== 'all') + (f.mine ? 0 : 1);
+    const filt = ui.open ? (mixed ? grp('ty', [['all', 'Films et séries', 'Films and series'], ['m', 'Films', 'Films'], ['s', 'Séries', 'Series']], f.ty) : '') + grp('era', ERAS, f.era) + (films ? grp('len', LENS, f.len) : '') + grp('mine', [['1', 'Mes plateformes', 'My services'], ['0', 'Toutes les plateformes', 'All services']], f.mine ? '1' : '0') : '';
+    const rows = keys.map((k, j) => { const t = BYK[k]; return `<button class="rline t" data-a="fiche" data-k="${k}" data-from="top"><span class="n">${j + 1}</span><span class="th2">${img(t, 'w92')}</span><span class="x"><b>${esc(title(t))}</b><span>${esc(meta(t))}</span><span>${esc(where(t, S.providers))}</span></span>${S.seen[k] ? CHECK(18, '#1F7A3A') : ''}</button>`; }).join('');
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${esc(listName(ui.id))}</h1><div class="two" style="margin-top:14px"><button class="btn2 ${nf ? 'y' : ''}" data-a="lfopen">${L('Filtrer', 'Filter')}${nf ? ' (' + nf + ')' : ''}</button><button class="btn2" data-a="topdeck" ${keys.length ? '' : 'disabled'}>${L('Piocher 20 titres', 'Draw 20 titles')}</button></div>${filt}${rows ? `<div class="rows" style="margin-top:14px">${rows}</div>` : `<div class="empty">${L('Rien avec ces filtres.', 'Nothing with these filters.')}</div>`}`;
+  },
   settings() {
     const reg = REGIONS.find((r) => r[0] === S.region);
     const row = (a, fr, en, v) => `<button class="rowl" data-a="${a}"><span>${L(fr, en)}</span><span class="v">${esc(v)}${CHEV}</span></button>`;
@@ -253,6 +273,15 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
   },
   error() { return `<div class="empty">${L('Le catalogue n’a pas pu être chargé. Vérifie la connexion.', 'The catalogue could not be loaded. Check your connection.')}</div><div class="push">${cta(L('Réessayer', 'Try again'), 'retry')}</div>`; }
 };
+const LISTS = [['films', '100 meilleurs films', 'Top 100 films', (t) => t.t === 'm' && t.vc >= 300], ['series', '100 meilleures séries', 'Top 100 series', (t) => t.t === 's' && t.vc >= 150], ['anim', '100 films d’animation', 'Top 100 animated films', (t) => t.t === 'm' && has(t, 'animation') && t.vc >= 100], ['xmas', 'Films et séries de Noël', 'Christmas films and series', (t) => !!t.x]];
+const listMixed = (id) => id === 'xmas' || id.startsWith('g:');
+const listName = (id) => { if (id.startsWith('g:')) return L('Les 100 meilleurs : ', 'Top 100: ') + GNAME(id.slice(2)); const l = LISTS.find((x) => x[0] === id); return L(l[1], l[2]); };
+const topScore = (t) => (t.v * t.vc + 6.8 * 800) / (t.vc + 800);
+function listKeys(id, f) {
+  const g = id.startsWith('g:') ? id.slice(2) : '', l = LISTS.find((x) => x[0] === id);
+  const test = g ? (t) => t.g.includes(g) && t.vc >= 100 : l[3];
+  return CAT.titles.filter((t) => test(t) && (f.ty === 'all' || !listMixed(id) || t.t === f.ty) && eraOk(t, f.era) && lenOk(t, f.len) && (!f.mine || t.a.some((p) => S.providers.includes(p)))).sort((a, b) => topScore(b) - topScore(a)).slice(0, 100).map(key);
+}
 const nt = (n) => n + ' ' + (n > 1 ? L('titres', 'titles') : L('titre', 'title'));
 const av = (i, name, s) => { const c = AVC[i % AVC.length]; return `<div class="av ${s ? 's' : ''}" style="background:${c[0]};color:${c[1]}">${esc((name || '?').trim().charAt(0).toUpperCase())}</div>`; };
 function favRow(t, from) { return `<button class="tk fav" data-a="fiche" data-k="${key(t)}" data-from="${from}"><span class="th">${img(t, 'w154')}</span><span class="x"><b>${esc(title(t))}</b><span class="meta" style="font-size:13px">${esc(meta(t))}</span><span class="mut" style="font-size:13px">${esc(genres(t))}</span><span class="w">${esc(where(t, S.providers))}</span></span></button>`; }
@@ -274,11 +303,11 @@ function render(top) {
   document.documentElement.lang = S.lang;
   app.innerHTML = header() + `<div class="main" data-screen="${ui.screen}">${fn()}</div>`;
   if (top) window.scrollTo(0, 0);
-  if (ui.screen === 'deck') bindCard();
+  if (ui.screen === 'deck') { bindCard(); if (deck) warm(deck.keys.slice(deck.i + 1, deck.i + 4), 'w500'); }
   if (ui.screen === 'room' && !pollT) { pollT = setInterval(poll, 3000); }
 }
 
-function startDeck(keys, scores, mode, ctx) { deck = { keys, scores: scores || {}, i: 0, votes: {}, mode, moods: (ctx && ctx.moods) || [], providers: (ctx && ctx.providers) || S.providers }; }
+function startDeck(keys, scores, mode, ctx) { warm(keys.slice(0, 3), 'w500'); warm(keys, 'w154'); deck = { keys, scores: scores || {}, i: 0, votes: {}, mode, moods: (ctx && ctx.moods) || [], providers: (ctx && ctx.providers) || S.providers }; }
 function newSolo(exclude) {
   const r = pick(myCtx(S.tonight, exclude));
   if (!r.keys.length) { toast(L('Rien ne correspond. Essaie d’autres réponses ou ajoute des plateformes.', 'Nothing matches. Try other answers or add services.')); return false; }
@@ -367,11 +396,11 @@ const ACT = {
   stepback() { if (ui.screen === 'onboard') { ui.step--; render(true); } else if (ui.i > 0) { ui.i--; render(true); } },
   obnext() { ui.step = (ui.step || 0) + 1; render(true); },
   obdone() { S.onboarded = true; save(); stack = []; if (ui.code) go('group', { code: ui.code }, true); else home(); },
-  start() { go('questions', { q: { who: 'solo', type: 'any', time: 'all', moods: [] }, steps: ['who', 'type', 'time', 'mood'], i: 0 }); },
+  start() { go('questions', { q: { who: 'solo', type: 'any', time: 'all', era: 'any', moods: [] }, steps: ['who', 'type', 'time', 'era', 'mood'], i: 0 }); },
   qopt(el) { const id = ui.steps[ui.i]; ui.q[id] = el.dataset.v; ui.i++; render(true); },
   mood(el) { const v = el.dataset.v, m = ui.q.moods, i = m.indexOf(v); if (i >= 0) m.splice(i, 1); else m.push(v); render(); },
   async qdone() {
-    const q = ui.q, tonight = { who: q.who, type: q.type, time: q.time, moods: q.moods };
+    const q = ui.q, tonight = { who: q.who, type: q.type, time: q.time, era: q.era, moods: q.moods };
     if (ui.forGroup) {
       try { const r = await api({ a: 'create', region: S.region, tonight, member: member() }); S.room = r.code; save(); await setRoom(r); stack = []; go('room', null, true); } catch (e) { apiErr(e); }
       return;
@@ -384,6 +413,17 @@ const ACT = {
   ficheyes() { back(); vote('yes'); },
   fav(el) { const k = el.dataset.k, i = S.favs.indexOf(k); if (i >= 0) S.favs.splice(i, 1); else S.favs.unshift(k); save(); render(); },
   favs() { go('favs'); },
+  lists() { go('lists'); },
+  toplist(el) { go('toplist', { id: el.dataset.id, f: { era: 'any', len: 'any', ty: 'all', mine: true }, open: false }); },
+  lfopen() { ui.open = !ui.open; render(); },
+  lf(el) { const n = el.dataset.n, v = el.dataset.v; ui.f[n] = n === 'mine' ? v === '1' : v; render(); },
+  topdeck() {
+    const all = listKeys(ui.id, ui.f), rank = Object.fromEntries(all.map((k, i) => [k, 1000 - i]));
+    const pool = all.filter((k) => !S.seen[k]); for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    const keys = pool.slice(0, 20).sort((a, b) => rank[b] - rank[a]);
+    if (!keys.length) { toast(L('Tout est déjà vu dans cette liste.', 'Everything here is already seen.')); return; }
+    startDeck(keys, rank, 'solo', null); go('deck');
+  },
   favf(el) { ui.f = el.dataset.v; render(); },
   favdeck() { const keys = S.favs.filter((k) => BYK[k]).slice(0, 20); startDeck(keys, Object.fromEntries(keys.map((k, i) => [k, 100 - i])), 'solo', null); go('deck'); },
   results() { go('results', null, true); },
@@ -403,7 +443,7 @@ const ACT = {
   group() { go('group'); },
   resume() { go('room'); poll(); },
   readName() { const el = document.getElementById('name'); if (el) { S.name = el.value.trim().slice(0, 20); save(); } return S.name; },
-  gcreate() { if (!ACT.readName()) { toast(L('Écris ton prénom d’abord', 'Type your name first')); return; } go('questions', { q: { who: 'friends', type: 'any', time: 'all', moods: [] }, steps: ['type', 'time', 'mood'], i: 0, forGroup: true }); },
+  gcreate() { if (!ACT.readName()) { toast(L('Écris ton prénom d’abord', 'Type your name first')); return; } go('questions', { q: { who: 'friends', type: 'any', time: 'all', era: 'any', moods: [] }, steps: ['type', 'time', 'era', 'mood'], i: 0, forGroup: true }); },
   async gjoin() {
     const code = (document.getElementById('code').value || '').trim().toUpperCase();
     if (!ACT.readName()) { toast(L('Écris ton prénom d’abord', 'Type your name first')); return; }

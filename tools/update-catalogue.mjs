@@ -30,7 +30,7 @@ async function pool(items, n, fn) {
 }
 const cut = (s, n = 320) => { s = (s || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const c = s.slice(0, n); return c.slice(0, c.lastIndexOf(' ')).replace(/[,;:.!?]+$/, '') + '…'; };
 
-const avail = {}; const provs = {};
+const avail = {}; const provs = {}; const xmas = {};
 for (const reg in REGIONS) {
   provs[reg] = [];
   const names = {};
@@ -40,11 +40,15 @@ for (const reg in REGIONS) {
     if (!names[pid]) continue;
     provs[reg].push({ id: pid, name: names[pid].replace('Disney Plus', 'Disney+').replace('Apple TV', 'Apple TV+').replace('Paramount Plus', 'Paramount+').replace('Neon TV', 'Neon').replace('Amazon Prime Video', 'Prime Video') });
     for (const ty of ['movie', 'tv']) for (let pg = 1; pg <= PAGES[ty]; pg++) jobs.push({ pid, ty, pg });
+    for (const ty of ['movie', 'tv']) for (let pg = 1; pg <= (ty === 'movie' ? 4 : 3); pg++) jobs.push({ pid, ty, pg, q: { sort_by: 'vote_average.desc', 'vote_count.gte': ty === 'movie' ? 500 : 250 } });
+    for (let pg = 1; pg <= 3; pg++) jobs.push({ pid, ty: 'movie', pg, q: { sort_by: 'vote_average.desc', 'vote_count.gte': 150, with_genres: 16 } });
+    for (const ty of ['movie', 'tv']) for (let pg = 1; pg <= (ty === 'movie' ? 3 : 1); pg++) jobs.push({ pid, ty, pg, xmas: true, q: { with_keywords: '207317|1991|260365', 'vote_count.gte': ty === 'movie' ? 40 : 20 } });
   }
-  await pool(jobs, 12, async ({ pid, ty, pg }) => {
-    const d = await get('/discover/' + ty, { watch_region: reg, with_watch_providers: pid, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc', 'vote_count.gte': ty === 'movie' ? 60 : 30, include_adult: 'false', page: pg });
+  await pool(jobs, 12, async ({ pid, ty, pg, q, xmas: xm }) => {
+    const d = await get('/discover/' + ty, Object.assign({ watch_region: reg, with_watch_providers: pid, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc', 'vote_count.gte': ty === 'movie' ? 60 : 30, include_adult: 'false', page: pg }, q || {}));
     for (const r of (d && d.results) || []) {
       const k = (ty === 'movie' ? 'm' : 's') + r.id;
+      if (xm) xmas[k] = 1;
       ((avail[k] ||= {})[reg] ||= []).includes(pid) || avail[k][reg].push(pid);
     }
   });
@@ -69,6 +73,7 @@ await pool(keys, 16, async (k) => {
   const dir = ty === 'movie' ? ((d.credits.crew || []).filter((c) => c.job === 'Director').map((c) => c.name).slice(0, 2).join(', ')) : ((d.created_by || []).map((c) => c.name).slice(0, 2).join(', '));
   const rec = { i: id, t: k[0], en, fr: frt, oe: cut(d.overview), of: cut((fr && fr.data.overview) || d.overview), y: +date.slice(0, 4) || 0, r: rt || 0, g, p: d.poster_path, v: Math.round(d.vote_average * 10) / 10, vc: d.vote_count, pop: Math.round(d.popularity), l: d.original_language, c: (d.credits.cast || []).slice(0, 5).map((c) => [c.name, (c.character || '').split(' / ')[0].replace(/\s*\(voice\)/, '')]), d: dir };
   if (ty === 'tv') rec.ns = d.number_of_seasons || 1;
+  if (xmas[k]) rec.x = 1;
   recs[k] = rec;
 });
 fs.mkdirSync(new URL('app/catalogue/', root), { recursive: true });

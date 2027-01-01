@@ -12,7 +12,7 @@ function cleanMember(m) {
 function cleanTonight(t) {
   t = t || {};
   const one = (v, list, d) => (list.includes(v) ? v : d);
-  return { who: one(t.who, ['solo', 'duo', 'friends', 'family'], 'friends'), type: one(t.type, ['movie', 'tv', 'any'], 'any'), time: one(t.time, ['ep', '2h', 'all'], 'all'), moods: strs(t.moods, 8, /^[a-z]+$/) };
+  return { who: one(t.who, ['solo', 'duo', 'friends', 'family'], 'friends'), type: one(t.type, ['movie', 'tv', 'any'], 'any'), time: one(t.time, ['ep', '2h', 'all'], 'all'), era: one(t.era, ['any', 'new', 'mid', 'old'], 'any'), moods: strs(t.moods, 8, /^[a-z]+$/) };
 }
 async function readRoom(store, code, full) {
   const meta = await store.get('meta/' + code, { type: 'json' });
