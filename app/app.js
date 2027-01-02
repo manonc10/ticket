@@ -1,15 +1,16 @@
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const LS = 'ticket_v1';
 const API = '/api/room';
+const ACC = '/api/account';
 const IMG = 'https://image.tmdb.org/t/p/';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null };
+const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null, log: [], logv: 0, acct: null };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
+const save = (quiet) => { if (!quiet && S.acct) S.acct.dirty = true; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} if (!quiet && S.acct) syncSoon(); };
 const L = (fr, en) => (S.lang === 'fr' ? fr : en);
 
 const GEN = [
@@ -47,7 +48,7 @@ const HEART = (sz = 26, fill) => `<svg aria-hidden="true" width="${sz}" height="
 const CHEV = svg('<path d="M9 5l7 7-7 7"></path>', 16, 2.5, '#6B5560');
 const GEAR = svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle>', 22, 2);
 const bucket = (sz) => `<svg aria-hidden="true" width="${sz}" height="${sz}" viewBox="0 0 48 48"><circle cx="14" cy="16" r="5.5" fill="#FFD24A"></circle><circle cx="33" cy="16" r="5.5" fill="#FFD24A"></circle><circle cx="19" cy="10" r="6" fill="#FFF1C2"></circle><circle cx="28" cy="9" r="6.5" fill="#FFD24A"></circle><circle cx="23.5" cy="15" r="6.5" fill="#FFE38A"></circle><circle cx="17" cy="19" r="4.5" fill="#FFF1C2"></circle><circle cx="30" cy="19" r="4.5" fill="#FFF1C2"></circle><path d="M10 22 L13.6 44.2 Q13.9 46 15.8 46 H32.2 Q34.1 46 34.4 44.2 L38 22Z" fill="#FFFFFF"></path><path d="M14.5 22 L17.3 46 H20.6 L19 22Z M22 22 L22.7 46 H25.3 L26 22Z M29 22 L27.4 46 H30.7 L33.5 22Z" fill="#CF2F23"></path><rect x="8" y="19" width="32" height="5.5" rx="2.75" fill="#CF2F23"></rect><rect x="8" y="23" width="32" height="1.5" fill="#A82419"></rect></svg>`;
-const kernel = (on) => { const f = on ? '#FFCB3D' : '#EADFC6', h = on ? '#FFF1C2' : '#F3EBD8', u = on ? '#B8742A' : '#D9CBA8'; return `<svg aria-hidden="true" width="56" height="56" viewBox="0 0 48 48"><path d="M20 36 q4 8 11 3 q-5 -1 -6 -6z" fill="${u}"></path><circle cx="15" cy="22" r="9" fill="${f}"></circle><circle cx="32" cy="20" r="10" fill="${f}"></circle><circle cx="23" cy="13" r="9" fill="${f}"></circle><circle cx="21" cy="30" r="9" fill="${f}"></circle><circle cx="32" cy="31" r="8" fill="${f}"></circle><circle cx="20" cy="12" r="3.5" fill="${h}"></circle><circle cx="33" cy="17" r="4" fill="${h}"></circle><circle cx="14" cy="23" r="3" fill="${h}"></circle></svg>`; };
+const kernel = (on, sz = 56) => { const f = on ? '#FFCB3D' : '#EADFC6', h = on ? '#FFF1C2' : '#F3EBD8', u = on ? '#B8742A' : '#D9CBA8'; return `<svg aria-hidden="true" width="${sz}" height="${sz}" viewBox="0 0 48 48"><path d="M20 36 q4 8 11 3 q-5 -1 -6 -6z" fill="${u}"></path><circle cx="15" cy="22" r="9" fill="${f}"></circle><circle cx="32" cy="20" r="10" fill="${f}"></circle><circle cx="23" cy="13" r="9" fill="${f}"></circle><circle cx="21" cy="30" r="9" fill="${f}"></circle><circle cx="32" cy="31" r="8" fill="${f}"></circle><circle cx="20" cy="12" r="3.5" fill="${h}"></circle><circle cx="33" cy="17" r="4" fill="${h}"></circle><circle cx="14" cy="23" r="3" fill="${h}"></circle></svg>`; };
 
 let CAT = null, BYK = {}, catErr = false;
 const key = (t) => t.t + t.i;
@@ -162,13 +163,13 @@ function genreGrid(all) {
 const SCREENS = {
   onboard() {
     const i = ui.step || 0;
-    if (i === 0) return stepTop(0, 3, L('Tu regardes où ?', 'Where do you watch?'), false) + `<div class="opts">${REGIONS.map((r) => `<button class="opt ${S.region === r[0] ? 'on' : ''}" data-a="region" data-id="${r[0]}">${L(r[1], r[2])}${S.region === r[0] ? CHECK() : ''}</button>`).join('')}</div><div class="push">${cta(L('Suivant', 'Next'), 'obnext')}</div>`;
+    if (i === 0) return stepTop(0, 3, L('Tu regardes où ?', 'Where do you watch?'), false) + `<div class="opts">${REGIONS.map((r) => `<button class="opt ${S.region === r[0] ? 'on' : ''}" data-a="region" data-id="${r[0]}">${L(r[1], r[2])}${S.region === r[0] ? CHECK() : ''}</button>`).join('')}</div><div class="push">${cta(L('Suivant', 'Next'), 'obnext')}${S.acct ? '' : `<button class="link" data-a="account" style="align-self:center;margin:8px auto 0;display:flex">${L('J’ai déjà un compte', 'I already have an account')}</button>`}</div>`;
     if (i === 1) return stepTop(1, 3, L('Tes plateformes', 'Your services'), true) + provGrid() + `<div class="push">${cta(L('Suivant', 'Next'), 'obnext', S.providers.length ? '' : 'disabled')}</div>`;
     return stepTop(2, 3, L('Tes genres', 'Your genres'), true) + genreGrid(ui.all) + `<div class="push">${cta(L('Terminer', 'Done'), 'obdone')}</div>`;
   },
   home() {
     const p = S.pending && S.pending.k;
-    return `<h1 class="h1 big" style="margin-top:20px">${L('On regarde quoi ce soir ?', 'What are we watching tonight?')}</h1><div class="tk hero"><div class="pic">${bucket(160)}</div><div class="perf"></div><div style="padding:16px">${cta(L('C’est parti', 'Let’s go'), 'start').replace('class="cta"', 'class="cta onw"')}</div></div><div class="tiles"><button class="tk tile" data-a="group"><b>${L('À plusieurs', 'Group night')}</b><span>${S.room ? L('Soirée ', 'Room ') + esc(S.room) : L('Créer ou rejoindre', 'Create or join')}</span></button><button class="tk tile" data-a="favs"><b>${L('Mes favoris', 'Saved')}</b><span>${nt(S.favs.length)}</span></button></div><button class="tk tile wide" data-a="lists"><b>${L('Les listes', 'Lists')}</b><span>${L('100 meilleurs films, séries, animation, Noël', 'Top 100 films, series, animation, Christmas')}</span></button>${p ? `<div class="push"><button class="rowl" data-a="rate" data-k="${p}" style="border-top:1px solid #E5D9BD"><span>${esc(S.pending.ti)}</span><span class="v" style="font-weight:700;color:#CF2F23">${L('Noter', 'Rate')}${CHEV}</span></button></div>` : ''}`;
+    return `<h1 class="h1 big" style="margin-top:20px">${L('On regarde quoi ce soir ?', 'What are we watching tonight?')}</h1><div class="tk hero"><div class="pic">${bucket(160)}</div><div class="perf"></div><div style="padding:16px">${cta(L('C’est parti', 'Let’s go'), 'start').replace('class="cta"', 'class="cta onw"')}</div></div><div class="tiles"><button class="tk tile" data-a="group"><b>${L('À plusieurs', 'Group night')}</b><span>${S.room ? L('Soirée ', 'Room ') + esc(S.room) : L('Créer ou rejoindre', 'Create or join')}</span></button><button class="tk tile" data-a="favs"><b>${L('Mes favoris', 'Saved')}</b><span>${nt(S.favs.length)}</span></button></div><div class="tiles" style="margin-top:12px"><button class="tk tile" data-a="lists"><b>${L('Les listes', 'Lists')}</b><span>${L('100 meilleurs, Noël', 'Top 100, Christmas')}</span></button><button class="tk tile" data-a="carnet"><b>${L('Mon carnet', 'My diary')}</b><span>${monthCount()} ${L(monthCount() > 1 ? 'vus ce mois-ci' : 'vu ce mois-ci', 'watched this month')}</span></button></div>${p ? `<div class="push"><button class="rowl" data-a="rate" data-k="${p}" style="border-top:1px solid #E5D9BD"><span>${esc(S.pending.ti)}</span><span class="v" style="font-weight:700;color:#CF2F23">${L('Noter', 'Rate')}${CHEV}</span></button></div>` : ''}`;
   },
   questions() {
     const q = ui.q, steps = ui.steps, i = ui.i, n = steps.length, id = steps[i];
@@ -195,7 +196,7 @@ const SCREENS = {
     let why = '';
     if (from === 'deck' && deck) { const chips = [...(deck.moods || []).filter((m) => MOODF[m](t)).map(MNAME), ...t.g.filter((g) => S.likes.includes(g)).map(GNAME)]; if (chips.length) why = `<div class="lab">${L('Pourquoi ce soir', 'Why tonight')}</div><div class="chips">${chips.map((c) => `<span class="chip on">${esc(c)}</span>`).join('')}</div>`; }
     const favBtn = `<button class="btn2 ${fav ? 'y' : ''}" data-a="fav" data-k="${k}">${HEART(22, fav ? '#CF2F23' : 'none')}${fav ? L('Dans mes favoris', 'Saved') : L('Plus tard', 'Later')}</button>`;
-    const acts = from === 'deck' ? `<div class="two">${favBtn}${cta(L('Oui', 'Yes'), 'ficheyes')}</div>` : from === 'list' ? `<div class="two">${favBtn}${cta(L('Noter', 'Rate'), 'rate', `data-k="${k}"`)}</div>` : `<div class="two">${favBtn}${cta(L('On regarde ça', 'Watch this'), 'watch', `data-k="${k}"`)}</div>`;
+    const acts = from === 'deck' ? `<div class="two">${favBtn}${cta(L('Oui', 'Yes'), 'ficheyes')}</div>` : (from === 'list' || from === 'log') ? `<div class="two">${favBtn}${cta(L('Noter', 'Rate'), 'rate', `data-k="${k}"`)}</div>` : `<div class="two">${favBtn}${cta(L('On regarde ça', 'Watch this'), 'watch', `data-k="${k}"`)}</div>`;
     return backBtn() + `<div class="fhead"><div class="po">${img(t, 'w342')}</div><div class="x"><h1 class="h1" style="margin:0;font-size:38px">${esc(title(t))}</h1><div class="meta">${esc(meta(t))}</div><div class="mut">${esc(genres(t))}</div>${t.d ? `<div class="mut">${L('De', 'By')} ${esc(t.d)}</div>` : ''}<div class="mut">${L('Note du public', 'Audience score')} ${String(t.v).replace('.', L(',', '.'))} / 10</div></div></div>
 <div class="lab">${L('L’histoire', 'The story')}</div><div class="body">${esc(syn(t))}</div>
 ${t.c.length ? `<div class="lab">${L('Avec', 'Cast')}</div><div class="rows">${t.c.map((c) => `<div class="cast"><b>${esc(c[0])}</b><span>${esc(c[1])}</span></div>`).join('')}</div>` : ''}
@@ -213,9 +214,11 @@ ${t.c.length ? `<div class="lab">${L('Avec', 'Cast')}</div><div class="rows">${t
   },
   rate() {
     const k = ui.k, t = BYK[k], r = ui.r;
-    const ti = t ? title(t) : (S.pending && S.pending.k === k ? S.pending.ti : (S.ratings[k] || {}).ti || '');
+    const le = S.log.find((e) => e.k === k);
+    const ti = t ? title(t) : (S.pending && S.pending.k === k ? S.pending.ti : (S.ratings[k] || {}).ti || (le ? logTitle(le) : ''));
     return backBtn() + `<div class="fhead">${t ? `<div class="po" style="width:110px;height:165px">${img(t, 'w342')}</div>` : ''}<div class="x"><h1 class="h1" style="margin:0;font-size:38px">${esc(ti)}</h1></div></div>
 <div class="lab">${L('Ma note', 'My rating')}</div><div class="kern">${[1, 2, 3, 4, 5].map((n) => `<button data-a="rn" data-v="${n}" aria-label="${n} / 5">${kernel(n <= r.n)}</button>`).join('')}</div>
+<div class="lab">${L('Vu le', 'Watched on')}</div><input class="inp" type="date" id="seenon" max="${dk(Date.now())}" value="${r.d}">
 <div class="lab">${L('La suite', 'Next time')}</div><div class="chips">${[['more', L('Plus de ce genre', 'More like this')], ['same', L('Pareil', 'Same as now')], ['less', L('Moins', 'Less')]].map((c) => `<button class="chip ${r.m === c[0] ? 'on' : ''}" data-a="rm" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>
 <div class="lab">${L('Pas fini', 'Did not finish')}</div><div class="chips">${[['stopped', L('Arrêté en route', 'Stopped halfway')], ['nowatch', L('Pas regardé', 'Did not watch')]].map((c) => `<button class="chip ${r.st === c[0] ? 'on' : ''}" data-a="rst" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>
 <div class="push">${cta(L('Enregistrer', 'Save'), 'ratesave', r.n || r.st === 'nowatch' ? '' : 'disabled')}</div>`;
@@ -257,10 +260,53 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
     const rows = keys.map((k, j) => { const t = BYK[k]; return `<button class="rline t" data-a="fiche" data-k="${k}" data-from="top"><span class="n">${j + 1}</span><span class="th2">${img(t, 'w92')}</span><span class="x"><b>${esc(title(t))}</b><span>${esc(meta(t))}</span><span>${esc(where(t, S.providers))}</span></span>${S.seen[k] ? CHECK(18, '#1F7A3A') : ''}</button>`; }).join('');
     return backBtn() + `<h1 class="h1" style="margin-top:0">${esc(listName(ui.id))}</h1><div class="two" style="margin-top:14px"><button class="btn2 ${nf ? 'y' : ''}" data-a="lfopen">${L('Filtrer', 'Filter')}${nf ? ' (' + nf + ')' : ''}</button><button class="btn2" data-a="topdeck" ${keys.length ? '' : 'disabled'}>${L('Piocher 20 titres', 'Draw 20 titles')}</button></div>${filt}${rows ? `<div class="rows" style="margin-top:14px">${rows}</div>` : `<div class="empty">${L('Rien avec ces filtres.', 'Nothing with these filters.')}</div>`}`;
   },
+  carnet() {
+    const tab = ui.tab || 'cal';
+    const tabs = `<div class="chips" style="margin-top:14px">${[['cal', L('Calendrier', 'Calendar')], ['stats', 'Stats']].map((c) => `<button class="chip ${tab === c[0] ? 'on' : ''}" data-a="ctab" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`;
+    const top = backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mon carnet', 'My diary')}</h1>` + tabs;
+    const loc = L('fr-FR', 'en-NZ');
+    if (tab === 'cal') {
+      const now = new Date(), y = ui.y ?? now.getFullYear(), m = ui.m ?? now.getMonth();
+      const es = S.log.filter((e) => { const d = new Date(e.d); return d.getFullYear() === y && d.getMonth() === m; }).sort((a, b) => b.d - a.d);
+      const by = {}; for (const e of es) (by[new Date(e.d).getDate()] ||= []).push(e);
+      const lead = (new Date(y, m, 1).getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate(), today = now.getFullYear() === y && now.getMonth() === m ? now.getDate() : 0;
+      let cells = '<i></i>'.repeat(lead);
+      for (let d = 1; d <= nd; d++) { const l = by[d]; cells += l ? `<button class="d has" data-a="${BYK[l[0].k] ? 'fiche' : 'rate'}" data-k="${l[0].k}" data-from="log"><img src="${IMG}w154${l[0].p}" alt="" loading="lazy"><b>${d}</b>${l.length > 1 ? `<em>${l.length}</em>` : ''}</button>` : `<i class="d ${d === today ? 'today' : ''}"><b>${d}</b></i>`; }
+      const nf = es.filter((e) => e.t === 'm').length, ns = new Set(es.filter((e) => e.t === 's').map((e) => e.k)).size;
+      const rows = es.map((e) => { const d = new Date(e.d), r = S.ratings[e.k]; return `<button class="rline t" data-a="${BYK[e.k] ? 'fiche' : 'rate'}" data-k="${e.k}" data-from="log"><span class="dt"><b>${d.getDate()}</b>${d.toLocaleDateString(loc, { weekday: 'short' })}</span><span class="th2"><img src="${IMG}w92${e.p}" alt="" loading="lazy"></span><span class="x"><b>${esc(logTitle(e))}</b><span>${[e.t === 's' ? L('Série', 'Series') : 'Film', e.r ? dur(e.r) : '', pname(e.a)].filter(Boolean).map(esc).join(' · ')}</span>${r && r.n ? `<span class="ks">${[1, 2, 3, 4, 5].map((n) => kernel(n <= r.n, 18)).join('')}</span>` : `<span style="font-weight:700;color:#CF2F23">${L('À noter', 'To rate')}</span>`}</span></button>`; }).join('');
+      const wd = Array.from({ length: 7 }, (_, j) => new Date(2024, 0, 1 + j).toLocaleDateString(loc, { weekday: 'narrow' }).toUpperCase());
+      return top + `<div class="mnav"><button class="icb" data-a="cal" data-v="-1" aria-label="${L('Mois précédent', 'Previous month')}">${CHEVL}</button><b>${esc(new Date(y, m, 1).toLocaleDateString(loc, { month: 'long', year: 'numeric' }))}</b><button class="icb" data-a="cal" data-v="1" aria-label="${L('Mois suivant', 'Next month')}">${CHEV}</button></div><div class="wk">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="cal">${cells}</div>${es.length ? `<div class="lab">${L('Vus ce mois-ci', 'Watched this month')} · ${nf} ${L(nf > 1 ? 'films' : 'film', nf > 1 ? 'films' : 'film')} · ${ns} ${L(ns > 1 ? 'séries' : 'série', 'series')}</div><div class="rows">${rows}</div>` : ''}`;
+    }
+    const years = [...new Set(S.log.map((e) => new Date(e.d).getFullYear()))].sort((a, b) => b - a);
+    if (!years.length) return top + `<div class="empty">${L('Rien ici pour l’instant.', 'Nothing here yet.')}</div>`;
+    const yr = ui.yr && (ui.yr === 'all' || years.includes(+ui.yr)) ? ui.yr : String(years[0]);
+    const es = S.log.filter((e) => yr === 'all' || new Date(e.d).getFullYear() === +yr);
+    const uniq = [...new Map(es.map((e) => [e.k, e])).values()];
+    const nf = es.filter((e) => e.t === 'm').length, ns = uniq.filter((e) => e.t === 's').length, hrs = Math.round(es.reduce((a, e) => a + (e.r || 0), 0) / 60);
+    const cnt = (f) => { const c = {}; for (const e of uniq) for (const x of f(e)) c[x] = (c[x] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 5); };
+    const hb = (rows, col, name) => rows.length ? rows.map((r) => `<div class="hb"><span>${esc(name(r[0]))}</span><div><i style="width:${Math.round(r[1] / rows[0][1] * 100)}%;background:${col}"></i></div><b>${r[1]}</b></div>`).join('') : '';
+    const mon = Array(12).fill(0); if (yr !== 'all') for (const e of es) mon[new Date(e.d).getMonth()]++;
+    const mx = Math.max(1, ...mon), hi = mon.indexOf(Math.max(...mon));
+    const rated = uniq.filter((e) => S.ratings[e.k] && S.ratings[e.k].n), avg = rated.length ? rated.reduce((a, e) => a + S.ratings[e.k].n, 0) / rated.length : 0;
+    const best = rated.filter((e) => S.ratings[e.k].n >= 4).sort((a, b) => S.ratings[b.k].n - S.ratings[a.k].n || b.d - a.d).slice(0, 4);
+    const plats = cnt((e) => (e.a && pname(e.a) ? [e.a] : []));
+    return top + `<div class="chips" style="margin-top:10px">${[...years.map(String), 'all'].map((v) => `<button class="chip sm ${yr === v ? 'on' : ''}" data-a="cyr" data-v="${v}">${v === 'all' ? L('Depuis le début', 'All time') : v}</button>`).join('')}</div>
+<div class="nums"><div class="tk"><b>${nf}</b><span>${L(nf > 1 ? 'films' : 'film', nf > 1 ? 'films' : 'film')}</span></div><div class="tk"><b>${ns}</b><span>${L(ns > 1 ? 'séries' : 'série', 'series')}</span></div><div class="tk"><b>${hrs} h</b><span>${L('devant l’écran', 'of screen time')}</span></div></div>
+${yr !== 'all' ? `<div class="lab">${L('Par mois', 'By month')}</div><div class="vb">${mon.map((n, j) => `<div><i style="height:${Math.round(n / mx * 84)}px" class="${n && j === hi ? 'hi' : ''}"></i><span>${new Date(2024, j, 1).toLocaleDateString(loc, { month: 'narrow' }).toUpperCase()}</span></div>`).join('')}</div>` : ''}
+<div class="lab">${L('Mes genres', 'My genres')}</div>${hb(cnt((e) => e.g || []), '#FFC83D', GNAME)}
+${plats.length ? `<div class="lab">${L('Mes plateformes', 'My services')}</div>${hb(plats, '#CF2F23', (id) => pname(+id))}` : ''}
+${rated.length ? `<div class="lab">${L('Ma note moyenne', 'My average rating')}</div><div class="avg"><b>${avg.toFixed(1).replace('.', L(',', '.'))}</b><span>/ 5 ${L('sur', 'over')} ${rated.length} ${L(rated.length > 1 ? 'titres notés' : 'titre noté', rated.length > 1 ? 'rated titles' : 'rated title')}</span><span class="ks">${[1, 2, 3, 4, 5].map((n) => kernel(n <= Math.round(avg), 18)).join('')}</span></div>` : ''}
+${best.length ? `<div class="lab">${L('Mes préférés', 'My favourites')}</div><div class="best">${best.map((e) => `<button class="po" data-a="${BYK[e.k] ? 'fiche' : 'rate'}" data-k="${e.k}" data-from="log"><img src="${IMG}w154${e.p}" alt="" loading="lazy"></button>`).join('')}${'<i></i>'.repeat(4 - best.length)}</div>` : ''}`;
+  },
+  account() {
+    const h = backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mon compte', 'My account')}</h1>`;
+    if (S.acct) return h + `<div class="tk" style="overflow:hidden;margin-top:18px"><div style="padding:16px 18px"><div class="lab" style="margin:0 0 6px">${L('Connecté', 'Signed in')}</div><b style="font-size:17px;word-break:break-all">${esc(S.acct.email)}</b><div class="mut" style="margin-top:4px">${L('Carnet, notes et favoris gardés', 'Diary, ratings and saved titles kept')} · ${S.acct.dirty ? L('envoi en attente', 'upload pending') : L('à jour', 'up to date')}</div></div><div class="perf"></div><div style="padding:12px 16px"><button class="btn2" data-a="logout">${L('Se déconnecter', 'Sign out')}</button></div></div>`;
+    return h + `<div class="lab">${L('Adresse e-mail', 'Email address')}</div><input class="inp" id="email" type="email" autocomplete="email" autocapitalize="none" maxlength="250" value="${esc(ui.email || '')}"><div class="lab">${L('Mot de passe', 'Password')}</div><input class="inp" id="pw" type="password" autocomplete="current-password" maxlength="200"><div style="margin-top:22px">${cta(L('Se connecter', 'Sign in'), 'login')}</div><button class="btn2" data-a="signup" style="margin-top:10px">${L('Créer un compte', 'Create an account')}</button>`;
+  },
   settings() {
     const reg = REGIONS.find((r) => r[0] === S.region);
     const row = (a, fr, en, v) => `<button class="rowl" data-a="${a}"><span>${L(fr, en)}</span><span class="v">${esc(v)}${CHEV}</span></button>`;
-    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Réglages', 'Settings')}</h1><div class="rows" style="margin-top:14px">${row('setprov', 'Mes plateformes', 'My services', S.providers.map(pname).filter(Boolean).join(', '))}${row('setgen', 'Mes genres', 'My genres', S.likes.length + L(' aimés, ', ' liked, ') + S.never.length + L(' jamais', ' never'))}${row('setsince', 'Époque', 'Era', S.since ? L('Depuis ', 'Since ') + S.since : L('Toutes', 'Any'))}${row('setregion', 'Pays', 'Country', L(reg[1], reg[2]))}${row('lang', 'Langue de l’app', 'App language', L('Français', 'English'))}${row('setname', 'Mon prénom', 'My name', S.name)}${row('ratings', 'Mes notes', 'My ratings', nt(Object.keys(S.ratings).length))}${row('seenlist', 'Déjà vus', 'Seen', nt(Object.keys(S.seen).length))}</div>
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Réglages', 'Settings')}</h1><div class="rows" style="margin-top:14px">${row('setprov', 'Mes plateformes', 'My services', S.providers.map(pname).filter(Boolean).join(', '))}${row('setgen', 'Mes genres', 'My genres', S.likes.length + L(' aimés, ', ' liked, ') + S.never.length + L(' jamais', ' never'))}${row('setsince', 'Époque', 'Era', S.since ? L('Depuis ', 'Since ') + S.since : L('Toutes', 'Any'))}${row('setregion', 'Pays', 'Country', L(reg[1], reg[2]))}${row('lang', 'Langue de l’app', 'App language', L('Français', 'English'))}${row('setname', 'Mon prénom', 'My name', S.name)}${row('account', 'Mon compte', 'My account', S.acct ? S.acct.email : L('Se connecter', 'Sign in'))}${row('ratings', 'Mes notes', 'My ratings', nt(Object.keys(S.ratings).length))}${row('seenlist', 'Déjà vus', 'Seen', nt(Object.keys(S.seen).length))}</div>
 <div class="note">Ticket ${VERSION} · ${L('catalogue du', 'catalogue of')} ${CAT ? CAT.updated : ''} · ${CAT ? CAT.titles.length : 0} ${L('titres', 'titles')}<br>${L('Ce produit utilise l’API TMDB mais n’est ni approuvé ni certifié par TMDB. Disponibilités par plateforme : JustWatch.', 'This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability: JustWatch.')}</div>`;
   },
   setprov() { return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mes plateformes', 'My services')}</h1>` + provGrid() + `<div class="push">${cta('OK', 'back', S.providers.length ? '' : 'disabled')}</div>`; },
@@ -281,6 +327,95 @@ function listKeys(id, f) {
   const g = id.startsWith('g:') ? id.slice(2) : '', l = LISTS.find((x) => x[0] === id);
   const test = g ? (t) => t.g.includes(g) && t.vc >= 100 : l[3];
   return CAT.titles.filter((t) => test(t) && (f.ty === 'all' || !listMixed(id) || t.t === f.ty) && eraOk(t, f.era) && lenOk(t, f.len) && (!f.mine || t.a.some((p) => S.providers.includes(p)))).sort((a, b) => topScore(b) - topScore(a)).slice(0, 100).map(key);
+}
+const CHEVL = svg('<path d="M15 5l-7 7 7 7"></path>', 16, 2.5, '#6B5560');
+const dk = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const logTitle = (e) => (BYK[e.k] ? title(BYK[e.k]) : (S.lang === 'fr' ? e.fr : e.ti) || e.ti);
+const monthCount = () => { const n = new Date(); return S.log.filter((e) => { const d = new Date(e.d); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth(); }).length; };
+function logAdd(k, ts) {
+  const t = BYK[k]; if (!t) return;
+  if (S.log.some((e) => e.k === k && dk(e.d) === dk(ts))) return;
+  S.log.push({ k, d: ts, ti: t.en, fr: t.fr, t: t.t, r: t.r || 0, g: t.g, p: t.p, a: t.a.find((p) => S.providers.includes(p)) ?? t.a[0] });
+}
+function logSet(k, day) {
+  const p = day.split('-').map(Number), ts = new Date(p[0], p[1] - 1, p[2], 12).getTime();
+  const es = S.log.filter((e) => e.k === k).sort((a, b) => b.d - a.d);
+  if (!es.length) logAdd(k, ts); else if (dk(es[0].d) !== day) es[0].d = ts;
+}
+function migrateLog() {
+  if (S.logv) return;
+  for (const k in S.ratings) { const r = S.ratings[k]; if (r.d && !S.log.some((e) => e.k === k)) logAdd(k, r.d); }
+  if (S.pending && S.pending.d && !S.log.some((e) => e.k === S.pending.k)) logAdd(S.pending.k, S.pending.d);
+  S.logv = 1; save(true);
+}
+const SYNCK = ['lang', 'region', 'providers', 'likes', 'never', 'since', 'name', 'ratings', 'seen', 'favs', 'no', 'pending', 'log', 'logv', 'onboarded'];
+const snap = () => Object.fromEntries(SYNCK.map((k) => [k, S[k]]));
+const clean = (r) => { const o = {}; for (const k of SYNCK) if (r && k in r && typeof r[k] === typeof DEF[k] && Array.isArray(r[k]) === Array.isArray(DEF[k])) o[k] = r[k]; if (r && r.pending && typeof r.pending === 'object') o.pending = r.pending; return o; };
+async function acc(body) {
+  const r = await fetch(ACC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || 'net'), { data: d });
+  return d;
+}
+function merge(remote) {
+  const r = clean(remote), u = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+  if (!S.onboarded && r.onboarded) { for (const k of ['lang', 'region', 'since', 'name']) if (k in r) S[k] = r[k]; }
+  S.onboarded = S.onboarded || !!r.onboarded;
+  S.name = S.name || r.name || '';
+  S.never = u(S.never, r.never); S.likes = u(S.likes, r.likes).filter((g) => !S.never.includes(g));
+  S.providers = u(S.providers, r.providers); S.favs = u(S.favs, r.favs);
+  for (const k in r.ratings || {}) if (!S.ratings[k] || (r.ratings[k].d || 0) > (S.ratings[k].d || 0)) S.ratings[k] = r.ratings[k];
+  S.seen = Object.assign({}, r.seen, S.seen);
+  for (const k in r.no || {}) S.no[k] = Math.max(S.no[k] || 0, r.no[k]);
+  for (const e of r.log || []) if (e && e.k && !S.log.some((x) => x.k === e.k && dk(x.d) === dk(e.d))) S.log.push(e);
+  S.favs = S.favs.filter((k) => !S.seen[k]);
+  S.pending = S.pending || r.pending || null;
+  S.logv = Math.max(S.logv || 0, r.logv || 0);
+}
+let syncT = null, pushing = false;
+function syncSoon() { clearTimeout(syncT); syncT = setTimeout(push, 2500); }
+async function push(depth = 0) {
+  if (!S.acct || pushing) return;
+  pushing = true;
+  try { const r = await acc({ a: 'put', token: S.acct.token, rev: S.acct.rev, state: snap() }); S.acct.rev = r.rev; S.acct.dirty = false; save(true); if (ui.screen === 'account') render(); }
+  catch (e) {
+    if (e.message === 'conflict' && depth < 2) { if (e.data.state) merge(e.data.state); S.acct.rev = e.data.rev; save(true); pushing = false; return push(depth + 1); }
+    if (e.message === 'auth') { S.acct = null; save(true); }
+  }
+  pushing = false;
+}
+async function pull() {
+  if (!S.acct) return;
+  try {
+    const r = await acc({ a: 'get', token: S.acct.token });
+    if (r.state && r.rev !== S.acct.rev) {
+      const reg = S.region;
+      if (S.acct.dirty) merge(r.state); else Object.assign(S, clean(r.state));
+      S.acct.rev = r.rev; save(true);
+      if (S.region !== reg) await loadCat(S.region);
+      if (['home', 'carnet', 'favs', 'settings'].includes(ui.screen)) render();
+    }
+    if (S.acct.dirty) push();
+  } catch (e) { if (e.message === 'auth') { S.acct = null; save(true); } }
+}
+async function sign(a) {
+  const email = (document.getElementById('email').value || '').trim().toLowerCase(), password = document.getElementById('pw').value || '';
+  ui.email = email;
+  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8) { toast(L('Un e-mail valide et un mot de passe de 8 caractères au moins', 'A valid email and a password of at least 8 characters')); return; }
+  try {
+    const r = await acc({ a, email, password });
+    const reg = S.region, was = S.onboarded;
+    S.acct = { email: r.email, token: r.token, rev: r.rev, dirty: true };
+    if (r.state) merge(r.state);
+    save(true);
+    if (S.region !== reg) await loadCat(S.region);
+    migrateLog();
+    await push();
+    toast(a === 'signup' ? L('Compte créé', 'Account created') : L('Connecté', 'Signed in'));
+    if (!was && S.onboarded) home(); else render();
+  } catch (e) {
+    toast(e.message === 'wrong' ? L('E-mail ou mot de passe incorrect', 'Wrong email or password') : e.message === 'exists' ? L('Un compte existe déjà avec cet e-mail', 'An account already exists with this email') : e.message === 'locked' ? L('Trop d’essais. Réessaie dans 15 minutes.', 'Too many tries. Try again in 15 minutes.') : L('Pas de connexion au compte. Réessaie.', 'Could not reach the account. Try again.'));
+  }
 }
 const nt = (n) => n + ' ' + (n > 1 ? L('titres', 'titles') : L('titre', 'title'));
 const av = (i, name, s) => { const c = AVC[i % AVC.length]; return `<div class="av ${s ? 's' : ''}" style="background:${c[0]};color:${c[1]}">${esc((name || '?').trim().charAt(0).toUpperCase())}</div>`; };
@@ -414,6 +549,14 @@ const ACT = {
   fav(el) { const k = el.dataset.k, i = S.favs.indexOf(k); if (i >= 0) S.favs.splice(i, 1); else S.favs.unshift(k); save(); render(); },
   favs() { go('favs'); },
   lists() { go('lists'); },
+  carnet() { go('carnet', { tab: 'cal' }); },
+  ctab(el) { ui.tab = el.dataset.v; render(true); },
+  cyr(el) { ui.yr = el.dataset.v; render(); },
+  cal(el) { const n = new Date(); const d = new Date(ui.y ?? n.getFullYear(), (ui.m ?? n.getMonth()) + +el.dataset.v, 1); ui.y = d.getFullYear(); ui.m = d.getMonth(); render(); },
+  account() { go('account'); },
+  login() { sign('login'); },
+  signup() { sign('signup'); },
+  async logout() { const t = S.acct && S.acct.token; S.acct = null; save(true); render(); if (t) acc({ a: 'logout', token: t }).catch(() => {}); },
   toplist(el) { go('toplist', { id: el.dataset.id, f: { era: 'any', len: 'any', ty: 'all', mine: true }, open: false }); },
   lfopen() { ui.open = !ui.open; render(); },
   lf(el) { const n = el.dataset.n, v = el.dataset.v; ui.f[n] = n === 'mine' ? v === '1' : v; render(); },
@@ -428,15 +571,16 @@ const ACT = {
   favdeck() { const keys = S.favs.filter((k) => BYK[k]).slice(0, 20); startDeck(keys, Object.fromEntries(keys.map((k, i) => [k, 100 - i])), 'solo', null); go('deck'); },
   results() { go('results', null, true); },
   more20() { if (newSolo(deck ? deck.keys : [])) go('deck', null, true); },
-  watch(el) { const k = el.dataset.k, t = BYK[k]; S.pending = { k, ti: title(t), d: Date.now() }; S.seen[k] = 1; const i = S.favs.indexOf(k); if (i >= 0) S.favs.splice(i, 1); save(); home(); toast(L('Bonne séance ! Sur ', 'Enjoy! On ') + where(t, S.providers)); },
-  rate(el) { const k = el.dataset.k, r = S.ratings[k] || {}; go('rate', { k, r: { n: r.n || 0, m: r.m || 'same', st: r.st || '' } }); },
+  watch(el) { const k = el.dataset.k, t = BYK[k]; S.pending = { k, ti: title(t), d: Date.now() }; S.seen[k] = 1; logAdd(k, Date.now()); const i = S.favs.indexOf(k); if (i >= 0) S.favs.splice(i, 1); save(); home(); toast(L('Bonne séance ! Sur ', 'Enjoy! On ') + where(t, S.providers)); },
+  rate(el) { const k = el.dataset.k, r = S.ratings[k] || {}; const le = S.log.find((e) => e.k === k); go('rate', { k, r: { n: r.n || 0, m: r.m || 'same', st: r.st || '', d: dk(le ? le.d : Date.now()) } }); },
   rn(el) { ui.r.n = +el.dataset.v; if (ui.r.st === 'nowatch') ui.r.st = ''; render(); },
   rm(el) { ui.r.m = el.dataset.v; render(); },
   rst(el) { ui.r.st = ui.r.st === el.dataset.v ? '' : el.dataset.v; render(); },
   ratesave() {
     const k = ui.k, t = BYK[k], r = ui.r;
-    if (r.st === 'nowatch') { delete S.seen[k]; delete S.ratings[k]; }
-    else { const old = S.ratings[k] || {}; S.ratings[k] = { n: r.n, m: r.m, st: r.st, g: t ? t.g : old.g || [], ti: t ? t.en : old.ti || '', d: Date.now() }; S.seen[k] = 1; }
+    const sd = document.getElementById('seenon'); if (sd && /^\d{4}-\d\d-\d\d$/.test(sd.value)) r.d = sd.value;
+    if (r.st === 'nowatch') { delete S.seen[k]; delete S.ratings[k]; S.log = S.log.filter((e) => e.k !== k); }
+    else { logSet(k, r.d); const old = S.ratings[k] || {}; S.ratings[k] = { n: r.n, m: r.m, st: r.st, g: t ? t.g : old.g || [], ti: t ? t.en : old.ti || '', d: Date.now() }; S.seen[k] = 1; }
     if (S.pending && S.pending.k === k) S.pending = null;
     save(); toast(L('C’est noté', 'Saved')); back();
   },
@@ -492,6 +636,7 @@ document.addEventListener('pointerdown', (e) => {
   lpT = setTimeout(() => { const k = g.dataset.g; const i = S.likes.indexOf(k); if (i >= 0) S.likes.splice(i, 1); const j = S.never.indexOf(k); if (j >= 0) S.never.splice(j, 1); else S.never.push(k); save(); render(); const n = document.querySelector(`[data-g="${k}"]`); if (n) n.dataset.lp = '1'; if (navigator.vibrate) navigator.vibrate(15); }, 480);
 });
 ['pointerup', 'pointercancel', 'pointermove'].forEach((ev) => document.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(lpT); }));
+document.addEventListener('change', (e) => { if (e.target.id === 'seenon' && ui.r && e.target.value) ui.r.d = e.target.value; });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-g]')) e.preventDefault(); });
 
 function boot2() {
@@ -499,15 +644,18 @@ function boot2() {
   const code = m ? m[1].toUpperCase() : '';
   if (m) history.replaceState(null, '', location.pathname);
   stack = [];
+  migrateLog();
   if (!S.onboarded) ui = { screen: 'onboard', step: 0, code };
   else if (code) { ui = { screen: 'home' }; stack = []; go('group', { code }); return; }
   else ui = { screen: 'home' };
   render(true);
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (S.acct && S.acct.dirty) { clearTimeout(syncT); push(); } } else pull(); });
 (async function boot() {
-  save();
+  save(true);
   app.innerHTML = header() + '<div class="main"></div>';
   if (!(await loadCat(S.region))) { ui = { screen: 'error' }; render(); return; }
   boot2();
+  pull();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
