@@ -123,7 +123,9 @@ a{color:#2A1A1F}
 .cal .d{background:#FFFFFF;border:1px solid #E5D9BD}.cal .d b{position:absolute;left:5px;top:3px;font-size:12px;font-weight:600;color:#6B5560}
 .cal .has{border:0;box-shadow:0 3px 8px rgba(42,26,31,.2);cursor:pointer;background:#EADFC6}.cal .has img{width:100%;height:100%;object-fit:cover;display:block}.cal .has b{left:3px;top:3px;background:#FFF6E0;color:#2A1A1F;border-radius:4px;padding:0 4px;font-weight:700}
 .cal .has em{position:absolute;right:3px;bottom:3px;min-width:18px;height:18px;border-radius:9px;background:#CF2F23;color:#FFFFFF;font:700 11px/18px Archivo,sans-serif;text-align:center;font-style:normal}
-.cal .today{border:2px solid #CF2F23}
+.cal .today{border:2px solid #CF2F23}.cal .sel{outline:3px solid #CF2F23;outline-offset:1px}
+.show .th{border:0;padding:0;cursor:pointer}.show.done{opacity:.6}.show .x{gap:2px}
+a.link{color:#2A1A1F;margin-top:4px}
 .dt{width:34px;flex:none;text-align:center;font-size:11px;color:#6B5560}.dt b{display:block;font:400 24px/1 'Bebas Neue',Impact,sans-serif;color:#2A1A1F}
 .ks{display:flex!important;gap:1px;margin-top:3px}
 .nums{margin-top:14px;display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:10px}.nums .tk{padding:12px 12px 10px;min-width:0}.nums b{display:block;font:400 38px/1 'Bebas Neue',Impact,sans-serif;color:#CF2F23}.nums span{font-size:12px;color:#6B5560}

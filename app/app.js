@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const LS = 'ticket_v1';
 const API = '/api/room';
 const ACC = '/api/account';
@@ -7,7 +7,7 @@ const IMG = 'https://image.tmdb.org/t/p/';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null, log: [], logv: 0, acct: null };
+const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null, log: [], logv: 0, acct: null, shows: {} };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
 const save = (quiet) => { if (!quiet && S.acct) S.acct.dirty = true; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} if (!quiet && S.acct) syncSoon(); };
@@ -198,7 +198,7 @@ const SCREENS = {
     const favBtn = `<button class="btn2 ${fav ? 'y' : ''}" data-a="fav" data-k="${k}">${HEART(22, fav ? '#CF2F23' : 'none')}${fav ? L('Dans mes favoris', 'Saved') : L('Plus tard', 'Later')}</button>`;
     const acts = from === 'deck' ? `<div class="two">${favBtn}${cta(L('Oui', 'Yes'), 'ficheyes')}</div>` : (from === 'list' || from === 'log') ? `<div class="two">${favBtn}${cta(L('Noter', 'Rate'), 'rate', `data-k="${k}"`)}</div>` : `<div class="two">${favBtn}${cta(L('On regarde ça', 'Watch this'), 'watch', `data-k="${k}"`)}</div>`;
     return backBtn() + `<div class="fhead"><div class="po">${img(t, 'w342')}</div><div class="x"><h1 class="h1" style="margin:0;font-size:38px">${esc(title(t))}</h1><div class="meta">${esc(meta(t))}</div><div class="mut">${esc(genres(t))}</div>${t.d ? `<div class="mut">${L('De', 'By')} ${esc(t.d)}</div>` : ''}<div class="mut">${L('Note du public', 'Audience score')} ${String(t.v).replace('.', L(',', '.'))} / 10</div></div></div>
-<div class="lab">${L('L’histoire', 'The story')}</div><div class="body">${esc(syn(t))}</div>
+<div class="lab">${L('L’histoire', 'The story')}</div><div class="body">${esc(syn(t))}</div><a class="link" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title(t) + ' ' + (t.y || '') + L(' bande-annonce', ' trailer'))}">${L('Bande-annonce', 'Trailer')}</a>
 ${t.c.length ? `<div class="lab">${L('Avec', 'Cast')}</div><div class="rows">${t.c.map((c) => `<div class="cast"><b>${esc(c[0])}</b><span>${esc(c[1])}</span></div>`).join('')}</div>` : ''}
 <div class="lab">${L('Où le voir', 'Where to watch')}</div><div class="rows">${t.a.map((p) => `<div class="cast"><b>${esc(pname(p))}</b><span>${S.providers.includes(p) ? L('dans mes plateformes', 'in my services') : ''}</span></div>`).join('')}</div>${why}<div class="push">${acts}</div>`;
   },
@@ -250,7 +250,7 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
   },
   lists() {
     const row = (id, label) => `<button class="rowl" data-a="toplist" data-id="${id}"><span>${esc(label)}</span>${CHEV}</button>`;
-    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Les listes', 'Lists')}</h1><div class="rows" style="margin-top:14px">${LISTS.map((l) => row(l[0], L(l[1], l[2]))).join('')}</div><div class="lab">${L('Les 100 meilleurs par genre', 'Top 100 by genre')}</div><div class="rows">${GEN.filter((g) => !S.never.includes(g[0])).map((g) => row('g:' + g[0], L(g[1], g[2]))).join('')}</div>`;
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Les listes', 'Lists')}</h1><button class="btn2" data-a="search" data-from="top" style="margin-top:14px;justify-content:flex-start">${SEARCH}${L('Chercher un titre', 'Search a title')}</button><div class="rows" style="margin-top:14px">${LISTS.map((l) => row(l[0], L(l[1], l[2]))).join('')}</div><div class="lab">${L('Les 100 meilleurs par genre', 'Top 100 by genre')}</div><div class="rows">${GEN.filter((g) => !S.never.includes(g[0])).map((g) => row('g:' + g[0], L(g[1], g[2]))).join('')}</div>`;
   },
   toplist() {
     const f = ui.f, keys = listKeys(ui.id, f), mixed = listMixed(ui.id), films = mixed ? f.ty !== 's' : ui.id !== 'series';
@@ -262,7 +262,7 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
   },
   carnet() {
     const tab = ui.tab || 'cal';
-    const tabs = `<div class="chips" style="margin-top:14px">${[['cal', L('Calendrier', 'Calendar')], ['stats', 'Stats']].map((c) => `<button class="chip ${tab === c[0] ? 'on' : ''}" data-a="ctab" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`;
+    const tabs = `<div class="chips" style="margin-top:14px">${[['cal', L('Calendrier', 'Calendar')], ['shows', L('Séries', 'Series')], ['stats', 'Stats']].map((c) => `<button class="chip ${tab === c[0] ? 'on' : ''}" data-a="ctab" data-v="${c[0]}">${c[1]}</button>`).join('')}</div>`;
     const top = backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mon carnet', 'My diary')}</h1>` + tabs;
     const loc = L('fr-FR', 'en-NZ');
     if (tab === 'cal') {
@@ -271,11 +271,20 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
       const by = {}; for (const e of es) (by[new Date(e.d).getDate()] ||= []).push(e);
       const lead = (new Date(y, m, 1).getDay() + 6) % 7, nd = new Date(y, m + 1, 0).getDate(), today = now.getFullYear() === y && now.getMonth() === m ? now.getDate() : 0;
       let cells = '<i></i>'.repeat(lead);
-      for (let d = 1; d <= nd; d++) { const l = by[d]; cells += l ? `<button class="d has" data-a="${BYK[l[0].k] ? 'fiche' : 'rate'}" data-k="${l[0].k}" data-from="log"><img src="${IMG}w154${l[0].p}" alt="" loading="lazy"><b>${d}</b>${l.length > 1 ? `<em>${l.length}</em>` : ''}</button>` : `<i class="d ${d === today ? 'today' : ''}"><b>${d}</b></i>`; }
+      for (let d = 1; d <= nd; d++) { const l = by[d]; cells += l ? `<button class="d has ${ui.day === d ? 'sel' : ''}" data-a="cday" data-v="${d}"><img src="${IMG}w154${l[0].p}" alt="" loading="lazy"><b>${d}</b>${l.length > 1 ? `<em>${l.length}</em>` : ''}</button>` : `<i class="d ${d === today ? 'today' : ''}"><b>${d}</b></i>`; }
       const nf = es.filter((e) => e.t === 'm').length, ns = new Set(es.filter((e) => e.t === 's').map((e) => e.k)).size;
-      const rows = es.map((e) => { const d = new Date(e.d), r = S.ratings[e.k]; return `<button class="rline t" data-a="${BYK[e.k] ? 'fiche' : 'rate'}" data-k="${e.k}" data-from="log"><span class="dt"><b>${d.getDate()}</b>${d.toLocaleDateString(loc, { weekday: 'short' })}</span><span class="th2"><img src="${IMG}w92${e.p}" alt="" loading="lazy"></span><span class="x"><b>${esc(logTitle(e))}</b><span>${[e.t === 's' ? L('Série', 'Series') : 'Film', e.r ? dur(e.r) : '', pname(e.a)].filter(Boolean).map(esc).join(' · ')}</span>${r && r.n ? `<span class="ks">${[1, 2, 3, 4, 5].map((n) => kernel(n <= r.n, 18)).join('')}</span>` : `<span style="font-weight:700;color:#CF2F23">${L('À noter', 'To rate')}</span>`}</span></button>`; }).join('');
+      const shown = ui.day && by[ui.day] ? by[ui.day] : es;
+      const rows = shown.map((e) => { const d = new Date(e.d), r = S.ratings[e.k]; return `<button class="rline t" data-a="${BYK[e.k] ? 'fiche' : 'rate'}" data-k="${e.k}" data-from="log"><span class="dt"><b>${d.getDate()}</b>${d.toLocaleDateString(loc, { weekday: 'short' })}</span><span class="th2"><img src="${IMG}w92${e.p}" alt="" loading="lazy"></span><span class="x"><b>${esc(logTitle(e))}</b><span>${[e.t === 's' ? L('Série', 'Series') : 'Film', e.r ? dur(e.r) : '', pname(e.a)].filter(Boolean).map(esc).join(' · ')}</span>${r && r.n ? `<span class="ks">${[1, 2, 3, 4, 5].map((n) => kernel(n <= r.n, 18)).join('')}</span>` : `<span style="font-weight:700;color:#CF2F23">${L('À noter', 'To rate')}</span>`}</span></button>`; }).join('');
       const wd = Array.from({ length: 7 }, (_, j) => new Date(2024, 0, 1 + j).toLocaleDateString(loc, { weekday: 'narrow' }).toUpperCase());
-      return top + `<div class="mnav"><button class="icb" data-a="cal" data-v="-1" aria-label="${L('Mois précédent', 'Previous month')}">${CHEVL}</button><b>${esc(new Date(y, m, 1).toLocaleDateString(loc, { month: 'long', year: 'numeric' }))}</b><button class="icb" data-a="cal" data-v="1" aria-label="${L('Mois suivant', 'Next month')}">${CHEV}</button></div><div class="wk">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="cal">${cells}</div>${es.length ? `<div class="lab">${L('Vus ce mois-ci', 'Watched this month')} · ${nf} ${L(nf > 1 ? 'films' : 'film', nf > 1 ? 'films' : 'film')} · ${ns} ${L(ns > 1 ? 'séries' : 'série', 'series')}</div><div class="rows">${rows}</div>` : ''}`;
+      return top + `<div class="mnav"><button class="icb" data-a="cal" data-v="-1" aria-label="${L('Mois précédent', 'Previous month')}">${CHEVL}</button><b>${esc(new Date(y, m, 1).toLocaleDateString(loc, { month: 'long', year: 'numeric' }))}</b><button class="icb" data-a="cal" data-v="1" aria-label="${L('Mois suivant', 'Next month')}">${CHEV}</button></div><div class="wk">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="cal">${cells}</div>${es.length ? `<div class="lab">${shown !== es ? esc(new Date(y, m, ui.day).toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'long' })) : `${L('Vus ce mois-ci', 'Watched this month')} · ${nf} ${L(nf > 1 ? 'films' : 'film', nf > 1 ? 'films' : 'film')} · ${ns} ${L(ns > 1 ? 'séries' : 'série', 'series')}`}</div><div class="rows">${rows}</div>` : ''}<button class="btn2" data-a="search" data-from="log" style="margin-top:18px">${L('Ajouter un titre vu', 'Add a watched title')}</button>`;
+    }
+    if (tab === 'shows') {
+      const last = {}, nights = {};
+      for (const e of S.log) if (e.t === 's') { last[e.k] = Math.max(last[e.k] || 0, e.d); nights[e.k] = (nights[e.k] || 0) + 1; }
+      const ks = Object.keys(last).sort((a, b) => (showOf(a).done ? 1 : 0) - (showOf(b).done ? 1 : 0) || last[b] - last[a]);
+      if (!ks.length) return top + `<div class="empty">${L('Rien ici pour l’instant.', 'Nothing here yet.')}</div>`;
+      return top + `<div class="list">${ks.map((k) => { const e = S.log.find((x) => x.k === k), t = BYK[k], sh = showOf(k), ns = t ? t.ns : 0, td = S.log.some((x) => x.k === k && dk(x.d) === dk(Date.now()));
+        return `<div class="tk fav show ${sh.done ? 'done' : ''}"><button class="th" data-a="${t ? 'fiche' : 'rate'}" data-k="${k}" data-from="log" aria-label="${esc(logTitle(e))}"><img src="${IMG}w154${e.p}" alt="" loading="lazy"></button><div class="x"><b>${esc(logTitle(e))}</b><span class="meta" style="font-size:13px">${sh.done ? L('Terminée', 'Finished') : L('Saison ', 'Season ') + sh.s + (ns ? L(' sur ', ' of ') + ns : '')} · ${nights[k]} ${L(nights[k] > 1 ? 'soirs' : 'soir', nights[k] > 1 ? 'nights' : 'night')}</span><div class="chips" style="margin-top:6px">${sh.done ? `<button class="chip sm" data-a="shdone" data-k="${k}">${L('Reprendre', 'Resume')}</button>` : `<button class="chip sm ${td ? 'on' : ''}" data-a="shlog" data-k="${k}">${L('Vu ce soir', 'Watched tonight')}</button>${ns && sh.s >= ns ? '' : `<button class="chip sm" data-a="shnext" data-k="${k}">${L('Saison suivante', 'Next season')}</button>`}<button class="chip sm" data-a="shdone" data-k="${k}">${L('Terminée', 'Finished')}</button>`}</div></div></div>`; }).join('')}</div>`;
     }
     const years = [...new Set(S.log.map((e) => new Date(e.d).getFullYear()))].sort((a, b) => b - a);
     if (!years.length) return top + `<div class="empty">${L('Rien ici pour l’instant.', 'Nothing here yet.')}</div>`;
@@ -292,6 +301,7 @@ ${S.room ? `<div class="lab">${L('Soirée en cours', 'Current room')}</div><butt
     const plats = cnt((e) => (e.a && pname(e.a) ? [e.a] : []));
     return top + `<div class="chips" style="margin-top:10px">${[...years.map(String), 'all'].map((v) => `<button class="chip sm ${yr === v ? 'on' : ''}" data-a="cyr" data-v="${v}">${v === 'all' ? L('Depuis le début', 'All time') : v}</button>`).join('')}</div>
 <div class="nums"><div class="tk"><b>${nf}</b><span>${L(nf > 1 ? 'films' : 'film', nf > 1 ? 'films' : 'film')}</span></div><div class="tk"><b>${ns}</b><span>${L(ns > 1 ? 'séries' : 'série', 'series')}</span></div><div class="tk"><b>${hrs} h</b><span>${L('devant l’écran', 'of screen time')}</span></div></div>
+${yr === 'all' && years.length > 1 ? `<div class="lab">${L('Par année', 'By year')}</div><div class="vb">${[...years].reverse().map((v) => { const n = es.filter((e) => new Date(e.d).getFullYear() === v).length, mxy = Math.max(...years.map((w) => es.filter((e) => new Date(e.d).getFullYear() === w).length)); return `<div style="max-width:64px"><i style="height:${Math.round(n / mxy * 84)}px" class="${n === mxy ? 'hi' : ''}"></i><span>${v}</span></div>`; }).join('')}</div>` : ''}
 ${yr !== 'all' ? `<div class="lab">${L('Par mois', 'By month')}</div><div class="vb">${mon.map((n, j) => `<div><i style="height:${Math.round(n / mx * 84)}px" class="${n && j === hi ? 'hi' : ''}"></i><span>${new Date(2024, j, 1).toLocaleDateString(loc, { month: 'narrow' }).toUpperCase()}</span></div>`).join('')}</div>` : ''}
 <div class="lab">${L('Mes genres', 'My genres')}</div>${hb(cnt((e) => e.g || []), '#FFC83D', GNAME)}
 ${plats.length ? `<div class="lab">${L('Mes plateformes', 'My services')}</div>${hb(plats, '#CF2F23', (id) => pname(+id))}` : ''}
@@ -300,8 +310,14 @@ ${best.length ? `<div class="lab">${L('Mes préférés', 'My favourites')}</div>
   },
   account() {
     const h = backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mon compte', 'My account')}</h1>`;
-    if (S.acct) return h + `<div class="tk" style="overflow:hidden;margin-top:18px"><div style="padding:16px 18px"><div class="lab" style="margin:0 0 6px">${L('Connecté', 'Signed in')}</div><b style="font-size:17px;word-break:break-all">${esc(S.acct.email)}</b><div class="mut" style="margin-top:4px">${L('Carnet, notes et favoris gardés', 'Diary, ratings and saved titles kept')} · ${S.acct.dirty ? L('envoi en attente', 'upload pending') : L('à jour', 'up to date')}</div></div><div class="perf"></div><div style="padding:12px 16px"><button class="btn2" data-a="logout">${L('Se déconnecter', 'Sign out')}</button></div></div>`;
+    if (S.acct) return h + `<div class="tk" style="overflow:hidden;margin-top:18px"><div style="padding:16px 18px"><div class="lab" style="margin:0 0 6px">${L('Connecté', 'Signed in')}</div><b style="font-size:17px;word-break:break-all">${esc(S.acct.email)}</b><div class="mut" style="margin-top:4px">${L('Carnet, notes et favoris gardés', 'Diary, ratings and saved titles kept')} · ${S.acct.dirty ? L('envoi en attente', 'upload pending') : L('à jour', 'up to date')}</div></div><div class="perf"></div><div style="padding:12px 16px"><button class="btn2" data-a="passwd">${L('Changer le mot de passe', 'Change password')}</button><button class="btn2" data-a="logout" style="margin-top:10px">${L('Se déconnecter', 'Sign out')}</button></div></div>`;
     return h + `<div class="lab">${L('Adresse e-mail', 'Email address')}</div><input class="inp" id="email" type="email" autocomplete="email" autocapitalize="none" maxlength="250" value="${esc(ui.email || '')}"><div class="lab">${L('Mot de passe', 'Password')}</div><input class="inp" id="pw" type="password" autocomplete="current-password" maxlength="200"><div style="margin-top:22px">${cta(L('Se connecter', 'Sign in'), 'login')}</div><button class="btn2" data-a="signup" style="margin-top:10px">${L('Créer un compte', 'Create an account')}</button>`;
+  },
+  passwd() {
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mot de passe', 'Password')}</h1><div class="lab">${L('Mot de passe actuel', 'Current password')}</div><input class="inp" id="pwold" type="password" autocomplete="current-password" maxlength="200"><div class="lab">${L('Nouveau mot de passe', 'New password')}</div><input class="inp" id="pwnew" type="password" autocomplete="new-password" maxlength="200"><div class="push">${cta(L('Enregistrer', 'Save'), 'passwdsave')}</div>`;
+  },
+  search() {
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${ui.from === 'log' ? L('Ajouter un titre vu', 'Add a watched title') : L('Chercher un titre', 'Search a title')}</h1><input class="inp" id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" maxlength="60" style="margin-top:16px" value="${esc(ui.q || '')}"><div id="sr">${searchRows()}</div>`;
   },
   settings() {
     const reg = REGIONS.find((r) => r[0] === S.region);
@@ -328,6 +344,18 @@ function listKeys(id, f) {
   const test = g ? (t) => t.g.includes(g) && t.vc >= 100 : l[3];
   return CAT.titles.filter((t) => test(t) && (f.ty === 'all' || !listMixed(id) || t.t === f.ty) && eraOk(t, f.era) && lenOk(t, f.len) && (!f.mine || t.a.some((p) => S.providers.includes(p)))).sort((a, b) => topScore(b) - topScore(a)).slice(0, 100).map(key);
 }
+const SEARCH = svg('<circle cx="11" cy="11" r="6"></circle><path d="M16 16l5 5"></path>', 20, 2.2);
+const showOf = (k) => S.shows[k] || { s: 1, done: false };
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function searchRows() {
+  const q = norm(ui.q);
+  if (q.length < 2) return '';
+  const hit = [];
+  for (const t of CAT.titles) { const a = norm(t.en), b = norm(t.fr); if (a.includes(q) || b.includes(q)) { hit.push([a.startsWith(q) || b.startsWith(q) ? 0 : 1, t]); } }
+  hit.sort((x, y) => x[0] - y[0]);
+  if (!hit.length) return `<div class="empty">${L('Aucun titre trouvé sur les plateformes suivies par l’app.', 'No title found on the services the app follows.')}</div>`;
+  return `<div class="rows" style="margin-top:14px">${hit.slice(0, 40).map(([, t]) => { const k = key(t); return `<button class="rline t" data-a="fiche" data-k="${k}" data-from="${ui.from === 'log' ? 'log' : 'top'}"><span class="th2">${img(t, 'w92')}</span><span class="x"><b>${esc(title(t))}</b><span>${esc(meta(t))}</span><span>${esc(where(t, S.providers))}</span></span>${S.seen[k] ? CHECK(18, '#1F7A3A') : ''}</button>`; }).join('')}</div>`;
+}
 const CHEVL = svg('<path d="M15 5l-7 7 7 7"></path>', 16, 2.5, '#6B5560');
 const dk = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const logTitle = (e) => (BYK[e.k] ? title(BYK[e.k]) : (S.lang === 'fr' ? e.fr : e.ti) || e.ti);
@@ -348,7 +376,7 @@ function migrateLog() {
   if (S.pending && S.pending.d && !S.log.some((e) => e.k === S.pending.k)) logAdd(S.pending.k, S.pending.d);
   S.logv = 1; save(true);
 }
-const SYNCK = ['lang', 'region', 'providers', 'likes', 'never', 'since', 'name', 'ratings', 'seen', 'favs', 'no', 'pending', 'log', 'logv', 'onboarded'];
+const SYNCK = ['lang', 'region', 'providers', 'likes', 'never', 'since', 'name', 'ratings', 'seen', 'favs', 'no', 'pending', 'log', 'logv', 'onboarded', 'shows'];
 const snap = () => Object.fromEntries(SYNCK.map((k) => [k, S[k]]));
 const clean = (r) => { const o = {}; for (const k of SYNCK) if (r && k in r && typeof r[k] === typeof DEF[k] && Array.isArray(r[k]) === Array.isArray(DEF[k])) o[k] = r[k]; if (r && r.pending && typeof r.pending === 'object') o.pending = r.pending; return o; };
 async function acc(body) {
@@ -366,6 +394,7 @@ function merge(remote) {
   S.providers = u(S.providers, r.providers); S.favs = u(S.favs, r.favs);
   for (const k in r.ratings || {}) if (!S.ratings[k] || (r.ratings[k].d || 0) > (S.ratings[k].d || 0)) S.ratings[k] = r.ratings[k];
   S.seen = Object.assign({}, r.seen, S.seen);
+  S.shows = Object.assign({}, r.shows, S.shows);
   for (const k in r.no || {}) S.no[k] = Math.max(S.no[k] || 0, r.no[k]);
   for (const e of r.log || []) if (e && e.k && !S.log.some((x) => x.k === e.k && dk(x.d) === dk(e.d))) S.log.push(e);
   S.favs = S.favs.filter((k) => !S.seen[k]);
@@ -552,8 +581,20 @@ const ACT = {
   carnet() { go('carnet', { tab: 'cal' }); },
   ctab(el) { ui.tab = el.dataset.v; render(true); },
   cyr(el) { ui.yr = el.dataset.v; render(); },
-  cal(el) { const n = new Date(); const d = new Date(ui.y ?? n.getFullYear(), (ui.m ?? n.getMonth()) + +el.dataset.v, 1); ui.y = d.getFullYear(); ui.m = d.getMonth(); render(); },
+  cal(el) { const n = new Date(); const d = new Date(ui.y ?? n.getFullYear(), (ui.m ?? n.getMonth()) + +el.dataset.v, 1); ui.y = d.getFullYear(); ui.m = d.getMonth(); ui.day = 0; render(); },
   account() { go('account'); },
+  passwd() { go('passwd'); },
+  async passwdsave() {
+    const old = document.getElementById('pwold').value || '', password = document.getElementById('pwnew').value || '';
+    if (password.length < 8) { toast(L('8 caractères au moins', 'At least 8 characters')); return; }
+    try { await acc({ a: 'passwd', token: S.acct.token, old, password }); toast(L('Mot de passe changé', 'Password changed')); back(); }
+    catch (e) { toast(e.message === 'wrong' ? L('Mot de passe actuel incorrect', 'Wrong current password') : L('Pas de connexion au compte. Réessaie.', 'Could not reach the account. Try again.')); }
+  },
+  search(el) { go('search', { from: el.dataset.from, q: '' }); setTimeout(() => { const q = document.getElementById('q'); if (q) q.focus(); }, 50); },
+  cday(el) { const d = +el.dataset.v; ui.day = ui.day === d ? 0 : d; render(); },
+  shlog(el) { const k = el.dataset.k, now = Date.now(), i = S.log.findIndex((e) => e.k === k && dk(e.d) === dk(now)); if (i >= 0) { if (S.log.filter((e) => e.k === k).length > 1) S.log.splice(i, 1); } else { const o = S.log.find((e) => e.k === k); if (BYK[k]) logAdd(k, now); else if (o) S.log.push(Object.assign({}, o, { d: now })); } save(); render(); },
+  shnext(el) { const k = el.dataset.k, sh = showOf(k); S.shows[k] = { s: sh.s + 1, done: false }; save(); render(); },
+  shdone(el) { const k = el.dataset.k, sh = showOf(k); S.shows[k] = { s: sh.s, done: !sh.done }; save(); render(); },
   login() { sign('login'); },
   signup() { sign('signup'); },
   async logout() { const t = S.acct && S.acct.token; S.acct = null; save(true); render(); if (t) acc({ a: 'logout', token: t }).catch(() => {}); },
@@ -636,6 +677,7 @@ document.addEventListener('pointerdown', (e) => {
   lpT = setTimeout(() => { const k = g.dataset.g; const i = S.likes.indexOf(k); if (i >= 0) S.likes.splice(i, 1); const j = S.never.indexOf(k); if (j >= 0) S.never.splice(j, 1); else S.never.push(k); save(); render(); const n = document.querySelector(`[data-g="${k}"]`); if (n) n.dataset.lp = '1'; if (navigator.vibrate) navigator.vibrate(15); }, 480);
 });
 ['pointerup', 'pointercancel', 'pointermove'].forEach((ev) => document.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(lpT); }));
+document.addEventListener('input', (e) => { if (e.target.id === 'q' && ui.screen === 'search') { ui.q = e.target.value; const sr = document.getElementById('sr'); if (sr) sr.innerHTML = searchRows(); } });
 document.addEventListener('change', (e) => { if (e.target.id === 'seenon' && ui.r && e.target.value) ui.r.d = e.target.value; });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-g]')) e.preventDefault(); });
 

@@ -53,6 +53,15 @@ export async function handleAccount(store, req, adminKey) {
   }
   const uid = await who(store, b.token);
   if (!uid) return err('auth', 401);
+  if (a === 'passwd') {
+    const pw = String(b.password || ''), u = await store.get('u/' + uid, { type: 'json' });
+    if (!u || pw.length < 8 || pw.length > 200) return err('bad', 400);
+    const h = await scrypt(String(b.old || ''), u.salt);
+    if (!crypto.timingSafeEqual(Buffer.from(h), Buffer.from(u.hash))) return err('wrong', 401);
+    const salt = crypto.randomBytes(16).toString('hex');
+    await store.setJSON('u/' + uid, { ...u, salt, hash: await scrypt(pw, salt) });
+    return json({ ok: true });
+  }
   if (a === 'logout') { await store.delete('t/' + sha(b.token)); return json({ ok: true }); }
   if (a === 'get') { const d = await store.get('d/' + uid, { type: 'json' }); return json({ rev: d ? d.rev : 0, state: d ? d.state : null }); }
   if (a === 'put') {
