@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { handle } from '../netlify/lib/room-core.mjs';
 import { handleAccount } from '../netlify/lib/account-core.mjs';
+import { handleTmdb } from '../netlify/lib/tmdb-core.mjs';
+const TMDB = process.env.NO_TMDB ? '' : (fs.readFileSync(new URL('../.env', import.meta.url), 'utf8').match(/TMDB_KEY=(\S+)/) || [])[1] || '';
 const dir = path.resolve(new URL('../app', import.meta.url).pathname);
 const port = +process.env.PORT || 8797;
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
@@ -18,6 +20,10 @@ http.createServer(async (rq, rs) => {
   if (u.pathname === '/api/room') {
     const chunks = []; for await (const c of rq) chunks.push(c);
     const r = await handle(store, new Request(u, { method: rq.method, headers: rq.headers, body: rq.method === 'POST' ? Buffer.concat(chunks) : undefined }));
+    rs.writeHead(r.status, Object.fromEntries(r.headers)); rs.end(await r.text()); return;
+  }
+  if (u.pathname === '/api/tmdb') {
+    const r = await handleTmdb(new Request(u, { method: rq.method }), TMDB);
     rs.writeHead(r.status, Object.fromEntries(r.headers)); rs.end(await r.text()); return;
   }
   if (u.pathname === '/api/account') {

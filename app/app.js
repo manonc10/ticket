@@ -1,13 +1,14 @@
 'use strict';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const LS = 'ticket_v1';
 const API = '/api/room';
 const ACC = '/api/account';
+const TMDB = '/api/tmdb';
 const IMG = 'https://image.tmdb.org/t/p/';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null, log: [], logv: 0, acct: null, shows: {} };
+const DEF = { v: 1, lang: (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en', region: 'NZ', providers: [], likes: [], never: [], since: 0, name: '', ratings: {}, seen: {}, favs: [], no: {}, pending: null, onboarded: false, me: rid(), room: null, tonight: null, log: [], logv: 0, acct: null, shows: {}, extra: {} };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) {}
 const save = (quiet) => { if (!quiet && S.acct) S.acct.dirty = true; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} if (!quiet && S.acct) syncSoon(); };
@@ -60,9 +61,12 @@ async function loadCat(region) {
     const d = await r.json();
     d.region = region; CAT = d; BYK = {};
     for (const t of d.titles) BYK[key(t)] = t;
+    extras();
     catErr = false; return true;
   } catch (e) { catErr = true; return false; }
 }
+function extras() { for (const k in S.extra) if (!BYK[k]) BYK[k] = S.extra[k]; }
+function pruneExtra() { const ref = new Set([...S.favs, ...S.log.map((e) => e.k), ...Object.keys(S.ratings), S.pending && S.pending.k]); for (const k in S.extra) if (!ref.has(k)) delete S.extra[k]; }
 const pname = (id) => { const p = CAT && CAT.providers.find((x) => x.id === id); return p ? p.name : ''; };
 const title = (t) => (S.lang === 'fr' ? t.fr : t.en) || t.en;
 const syn = (t) => (S.lang === 'fr' ? t.of : t.oe) || t.oe;
@@ -125,14 +129,16 @@ function pick(ctx, n = 20) {
     s += t.g.reduce((a, g) => a + (w[g] || 0), 0) / t.g.length;
     if (moods.length) { const m = moods.filter((x) => MOODF[x](t)).length; s += m ? 2.5 + (m - 1) * 0.8 : -2; }
     if (ctx.who === 'family') { if (has(t, 'family', 'animation')) s += 2.5; } else if (has(t, 'family') && !likes.has('family') && !(likes.has('animation') && has(t, 'animation'))) s -= 3;
+    const anim = has(t, 'animation') && ctx.who !== 'family', animCap = likes.has('animation') ? 0.25 : 0.1;
+    if (anim && animCap < 0.2) s -= t.l === 'ja' ? 3 : 1.5;
     if (favs.has(k)) s += 1.5;
     s += Math.random() * 1.5;
-    list.push([k, s, t.g[0]]);
+    list.push([k, s, anim ? 'animation' : t.g[0], anim ? animCap : 0.3]);
   }
   list.sort((a, b) => b[1] - a[1]);
   const out = [], cnt = {}, rest = [];
-  for (const it of list) { if (out.length >= n) break; if ((cnt[it[2]] || 0) >= Math.ceil(n * 0.3)) { rest.push(it); continue; } cnt[it[2]] = (cnt[it[2]] || 0) + 1; out.push(it); }
-  for (const it of rest) { if (out.length >= n) break; out.push(it); }
+  for (const it of list) { if (out.length >= n) break; if ((cnt[it[2]] || 0) >= Math.ceil(n * it[3])) { rest.push(it); continue; } cnt[it[2]] = (cnt[it[2]] || 0) + 1; out.push(it); }
+  for (const it of [...rest.filter((x) => x[2] !== 'animation'), ...rest.filter((x) => x[2] === 'animation')]) { if (out.length >= n) break; out.push(it); }
   const scores = {}; out.forEach((x) => { scores[x[0]] = x[1]; });
   return { keys: out.map((x) => x[0]), scores };
 }
@@ -200,7 +206,7 @@ const SCREENS = {
     return backBtn() + `<div class="fhead"><div class="po">${img(t, 'w342')}</div><div class="x"><h1 class="h1" style="margin:0;font-size:38px">${esc(title(t))}</h1><div class="meta">${esc(meta(t))}</div><div class="mut">${esc(genres(t))}</div>${t.d ? `<div class="mut">${L('De', 'By')} ${esc(t.d)}</div>` : ''}<div class="mut">${L('Note du public', 'Audience score')} ${String(t.v).replace('.', L(',', '.'))} / 10</div></div></div>
 <div class="lab">${L('L’histoire', 'The story')}</div><div class="body">${esc(syn(t))}</div><a class="link" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(title(t) + ' ' + (t.y || '') + L(' bande-annonce', ' trailer'))}">${L('Bande-annonce', 'Trailer')}</a>
 ${t.c.length ? `<div class="lab">${L('Avec', 'Cast')}</div><div class="rows">${t.c.map((c) => `<div class="cast"><b>${esc(c[0])}</b><span>${esc(c[1])}</span></div>`).join('')}</div>` : ''}
-<div class="lab">${L('Où le voir', 'Where to watch')}</div><div class="rows">${t.a.map((p) => `<div class="cast"><b>${esc(pname(p))}</b><span>${S.providers.includes(p) ? L('dans mes plateformes', 'in my services') : ''}</span></div>`).join('')}</div>${why}<div class="push">${acts}</div>`;
+<div class="lab">${L('Où le voir', 'Where to watch')}</div><div class="rows">${t.a.filter(pname).map((p) => `<div class="cast"><b>${esc(pname(p))}</b><span>${S.providers.includes(p) ? L('dans mes plateformes', 'in my services') : ''}</span></div>`).join('') || `<div class="cast"><span>${L('Pas en streaming sur les plateformes suivies', 'Not streaming on the followed services')}</span></div>`}</div>${why}<div class="push">${acts}</div>`;
   },
   favs() {
     const list = S.favs.map((k) => BYK[k]).filter(Boolean);
@@ -310,8 +316,11 @@ ${best.length ? `<div class="lab">${L('Mes préférés', 'My favourites')}</div>
   },
   account() {
     const h = backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mon compte', 'My account')}</h1>`;
-    if (S.acct) return h + `<div class="tk" style="overflow:hidden;margin-top:18px"><div style="padding:16px 18px"><div class="lab" style="margin:0 0 6px">${L('Connecté', 'Signed in')}</div><b style="font-size:17px;word-break:break-all">${esc(S.acct.email)}</b><div class="mut" style="margin-top:4px">${L('Carnet, notes et favoris gardés', 'Diary, ratings and saved titles kept')} · ${S.acct.dirty ? L('envoi en attente', 'upload pending') : L('à jour', 'up to date')}</div></div><div class="perf"></div><div style="padding:12px 16px"><button class="btn2" data-a="passwd">${L('Changer le mot de passe', 'Change password')}</button><button class="btn2" data-a="logout" style="margin-top:10px">${L('Se déconnecter', 'Sign out')}</button></div></div>`;
+    if (S.acct) return h + `<div class="tk" style="overflow:hidden;margin-top:18px"><div style="padding:16px 18px"><div class="lab" style="margin:0 0 6px">${L('Connecté', 'Signed in')}</div><b style="font-size:17px;word-break:break-all">${esc(S.acct.email)}</b><div class="mut" style="margin-top:4px">${L('Carnet, notes et favoris gardés', 'Diary, ratings and saved titles kept')} · ${S.acct.dirty ? L('envoi en attente', 'upload pending') : L('à jour', 'up to date')}</div></div><div class="perf"></div><div style="padding:12px 16px"><button class="btn2" data-a="passwd">${L('Changer le mot de passe', 'Change password')}</button><button class="btn2" data-a="logout" style="margin-top:10px">${L('Se déconnecter', 'Sign out')}</button></div></div><div style="text-align:center;margin-top:14px"><button class="link" data-a="delacct">${L('Supprimer le compte', 'Delete account')}</button></div>`;
     return h + `<div class="lab">${L('Adresse e-mail', 'Email address')}</div><input class="inp" id="email" type="email" autocomplete="email" autocapitalize="none" maxlength="250" value="${esc(ui.email || '')}"><div class="lab">${L('Mot de passe', 'Password')}</div><input class="inp" id="pw" type="password" autocomplete="current-password" maxlength="200"><div style="margin-top:22px">${cta(L('Se connecter', 'Sign in'), 'login')}</div><button class="btn2" data-a="signup" style="margin-top:10px">${L('Créer un compte', 'Create an account')}</button>`;
+  },
+  delacct() {
+    return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Supprimer le compte', 'Delete account')}</h1><div class="lab">${L('Mot de passe', 'Password')}</div><input class="inp" id="pwdel" type="password" autocomplete="current-password" maxlength="200"><div class="push">${cta(L('Supprimer', 'Delete'), 'delsave')}</div>`;
   },
   passwd() {
     return backBtn() + `<h1 class="h1" style="margin-top:0">${L('Mot de passe', 'Password')}</h1><div class="lab">${L('Mot de passe actuel', 'Current password')}</div><input class="inp" id="pwold" type="password" autocomplete="current-password" maxlength="200"><div class="lab">${L('Nouveau mot de passe', 'New password')}</div><input class="inp" id="pwnew" type="password" autocomplete="new-password" maxlength="200"><div class="push">${cta(L('Enregistrer', 'Save'), 'passwdsave')}</div>`;
@@ -347,14 +356,32 @@ function listKeys(id, f) {
 const SEARCH = svg('<circle cx="11" cy="11" r="6"></circle><path d="M16 16l5 5"></path>', 20, 2.2);
 const showOf = (k) => S.shows[k] || { s: 1, done: false };
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+let rem = { q: '', st: '', res: [] }, remT = null;
+function remote() {
+  clearTimeout(remT);
+  const q = (ui.q || '').trim();
+  if (norm(q).length < 2) { rem = { q: '', st: '', res: [] }; return; }
+  if (rem.q === q) return;
+  rem = { q, st: 'wait', res: [] };
+  remT = setTimeout(async () => {
+    let res = [], st = 'ok';
+    try { const r = await fetch(TMDB + '?q=' + encodeURIComponent(q) + '&lang=' + S.lang); if (!r.ok) throw new Error(r.status); res = (await r.json()).results || []; } catch (e) { st = 'off'; }
+    if (rem.q !== q) return;
+    rem = { q, st, res };
+    const sr = document.getElementById('sr'); if (sr && ui.screen === 'search') sr.innerHTML = searchRows();
+  }, 350);
+}
 function searchRows() {
   const q = norm(ui.q);
   if (q.length < 2) return '';
-  const hit = [];
+  const hit = [], from = ui.from === 'log' ? 'log' : 'top';
   for (const t of CAT.titles) { const a = norm(t.en), b = norm(t.fr); if (a.includes(q) || b.includes(q)) { hit.push([a.startsWith(q) || b.startsWith(q) ? 0 : 1, t]); } }
   hit.sort((x, y) => x[0] - y[0]);
-  if (!hit.length) return `<div class="empty">${L('Aucun titre trouvé sur les plateformes suivies par l’app.', 'No title found on the services the app follows.')}</div>`;
-  return `<div class="rows" style="margin-top:14px">${hit.slice(0, 40).map(([, t]) => { const k = key(t); return `<button class="rline t" data-a="fiche" data-k="${k}" data-from="${ui.from === 'log' ? 'log' : 'top'}"><span class="th2">${img(t, 'w92')}</span><span class="x"><b>${esc(title(t))}</b><span>${esc(meta(t))}</span><span>${esc(where(t, S.providers))}</span></span>${S.seen[k] ? CHECK(18, '#1F7A3A') : ''}</button>`; }).join('')}</div>`;
+  const inCat = new Set(hit.map(([, t]) => key(t)));
+  const more = rem.q === (ui.q || '').trim() ? rem.res.filter((r) => !inCat.has(r.k)) : [];
+  if (!hit.length && !more.length) return rem.st === 'wait' || rem.q !== (ui.q || '').trim() ? '' : `<div class="empty">${rem.st === 'off' ? L('Aucun titre trouvé sur les plateformes suivies par l’app.', 'No title found on the services the app follows.') : L('Aucun titre trouvé.', 'No title found.')}</div>`;
+  const row = (k, p, ti, l2, l3, act) => `<button class="rline t" data-a="${act}" data-k="${k}" data-from="${from}"><span class="th2"><img src="${IMG}w92${p}" alt="" decoding="async" loading="lazy"></span><span class="x"><b>${esc(ti)}</b><span>${esc(l2)}</span><span>${esc(l3)}</span></span>${S.seen[k] ? CHECK(18, '#1F7A3A') : ''}</button>`;
+  return (hit.length ? `<div class="rows" style="margin-top:14px">${hit.slice(0, 40).map(([, t]) => row(key(t), t.p, title(t), meta(t), where(t, S.providers), 'fiche')).join('')}</div>` : '') + (more.length ? `<div class="lab">${L('Ailleurs', 'Elsewhere')}</div><div class="rows" id="more">${more.map((r) => row(r.k, r.p, r.ti, [r.y || '', r.k[0] === 's' ? L('Série', 'Series') : L('Film', 'Film')].filter(Boolean).join(' · '), '', 'remote')).join('')}</div>` : '');
 }
 const CHEVL = svg('<path d="M15 5l-7 7 7 7"></path>', 16, 2.5, '#6B5560');
 const dk = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -376,7 +403,7 @@ function migrateLog() {
   if (S.pending && S.pending.d && !S.log.some((e) => e.k === S.pending.k)) logAdd(S.pending.k, S.pending.d);
   S.logv = 1; save(true);
 }
-const SYNCK = ['lang', 'region', 'providers', 'likes', 'never', 'since', 'name', 'ratings', 'seen', 'favs', 'no', 'pending', 'log', 'logv', 'onboarded', 'shows'];
+const SYNCK = ['lang', 'region', 'providers', 'likes', 'never', 'since', 'name', 'ratings', 'seen', 'favs', 'no', 'pending', 'log', 'logv', 'onboarded', 'shows', 'extra'];
 const snap = () => Object.fromEntries(SYNCK.map((k) => [k, S[k]]));
 const clean = (r) => { const o = {}; for (const k of SYNCK) if (r && k in r && typeof r[k] === typeof DEF[k] && Array.isArray(r[k]) === Array.isArray(DEF[k])) o[k] = r[k]; if (r && r.pending && typeof r.pending === 'object') o.pending = r.pending; return o; };
 async function acc(body) {
@@ -395,6 +422,7 @@ function merge(remote) {
   for (const k in r.ratings || {}) if (!S.ratings[k] || (r.ratings[k].d || 0) > (S.ratings[k].d || 0)) S.ratings[k] = r.ratings[k];
   S.seen = Object.assign({}, r.seen, S.seen);
   S.shows = Object.assign({}, r.shows, S.shows);
+  S.extra = Object.assign({}, r.extra, S.extra);
   for (const k in r.no || {}) S.no[k] = Math.max(S.no[k] || 0, r.no[k]);
   for (const e of r.log || []) if (e && e.k && !S.log.some((x) => x.k === e.k && dk(x.d) === dk(e.d))) S.log.push(e);
   S.favs = S.favs.filter((k) => !S.seen[k]);
@@ -462,6 +490,7 @@ function ranking(rows, g) {
 }
 
 function render(top) {
+  extras();
   if (ui.screen !== 'room') { clearInterval(pollT); pollT = null; }
   const fn = SCREENS[ui.screen] || SCREENS.home;
   document.documentElement.lang = S.lang;
@@ -574,6 +603,14 @@ const ACT = {
   },
   vote(el) { vote(el.dataset.v); },
   fiche(el) { go('fiche', { k: el.dataset.k, from: el.dataset.from }); },
+  async remote(el) {
+    const k = el.dataset.k, from = el.dataset.from;
+    if (!BYK[k]) {
+      try { const r = await fetch(TMDB + '?k=' + k + '&region=' + S.region); if (!r.ok) throw new Error(r.status); const t = (await r.json()).title; if (!t || !Array.isArray(t.g) || !Array.isArray(t.a) || !Array.isArray(t.c)) throw new Error('bad'); S.extra[k] = t; BYK[k] = t; save(true); }
+      catch (e) { toast(L('Fiche introuvable. Réessaie.', 'Could not load this title. Try again.')); return; }
+    }
+    go('fiche', { k, from });
+  },
   ficheyes() { back(); vote('yes'); },
   fav(el) { const k = el.dataset.k, i = S.favs.indexOf(k); if (i >= 0) S.favs.splice(i, 1); else S.favs.unshift(k); save(); render(); },
   favs() { go('favs'); },
@@ -584,6 +621,12 @@ const ACT = {
   cal(el) { const n = new Date(); const d = new Date(ui.y ?? n.getFullYear(), (ui.m ?? n.getMonth()) + +el.dataset.v, 1); ui.y = d.getFullYear(); ui.m = d.getMonth(); ui.day = 0; render(); },
   account() { go('account'); },
   passwd() { go('passwd'); },
+  delacct() { go('delacct'); },
+  async delsave() {
+    const password = document.getElementById('pwdel').value || '';
+    try { await acc({ a: 'delete', token: S.acct.token, password }); S.acct = null; save(true); toast(L('Compte supprimé', 'Account deleted')); back(); }
+    catch (e) { toast(e.message === 'wrong' ? L('Mot de passe incorrect', 'Wrong password') : L('Pas de connexion au compte. Réessaie.', 'Could not reach the account. Try again.')); }
+  },
   async passwdsave() {
     const old = document.getElementById('pwold').value || '', password = document.getElementById('pwnew').value || '';
     if (password.length < 8) { toast(L('8 caractères au moins', 'At least 8 characters')); return; }
@@ -677,7 +720,7 @@ document.addEventListener('pointerdown', (e) => {
   lpT = setTimeout(() => { const k = g.dataset.g; const i = S.likes.indexOf(k); if (i >= 0) S.likes.splice(i, 1); const j = S.never.indexOf(k); if (j >= 0) S.never.splice(j, 1); else S.never.push(k); save(); render(); const n = document.querySelector(`[data-g="${k}"]`); if (n) n.dataset.lp = '1'; if (navigator.vibrate) navigator.vibrate(15); }, 480);
 });
 ['pointerup', 'pointercancel', 'pointermove'].forEach((ev) => document.addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(lpT); }));
-document.addEventListener('input', (e) => { if (e.target.id === 'q' && ui.screen === 'search') { ui.q = e.target.value; const sr = document.getElementById('sr'); if (sr) sr.innerHTML = searchRows(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'q' && ui.screen === 'search') { ui.q = e.target.value; remote(); const sr = document.getElementById('sr'); if (sr) sr.innerHTML = searchRows(); } });
 document.addEventListener('change', (e) => { if (e.target.id === 'seenon' && ui.r && e.target.value) ui.r.d = e.target.value; });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-g]')) e.preventDefault(); });
 
@@ -687,6 +730,7 @@ function boot2() {
   if (m) history.replaceState(null, '', location.pathname);
   stack = [];
   migrateLog();
+  pruneExtra();
   if (!S.onboarded) ui = { screen: 'onboard', step: 0, code };
   else if (code) { ui = { screen: 'home' }; stack = []; go('group', { code }); return; }
   else ui = { screen: 'home' };

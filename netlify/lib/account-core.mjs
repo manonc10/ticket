@@ -62,6 +62,14 @@ export async function handleAccount(store, req, adminKey) {
     await store.setJSON('u/' + uid, { ...u, salt, hash: await scrypt(pw, salt) });
     return json({ ok: true });
   }
+  if (a === 'delete') {
+    const u = await store.get('u/' + uid, { type: 'json' });
+    if (!u) return err('bad', 400);
+    const h = await scrypt(String(b.password || ''), u.salt);
+    if (!crypto.timingSafeEqual(Buffer.from(h), Buffer.from(u.hash))) return err('wrong', 401);
+    await store.delete('d/' + uid); await store.delete('u/' + uid); await store.delete('t/' + sha(b.token));
+    return json({ ok: true });
+  }
   if (a === 'logout') { await store.delete('t/' + sha(b.token)); return json({ ok: true }); }
   if (a === 'get') { const d = await store.get('d/' + uid, { type: 'json' }); return json({ rev: d ? d.rev : 0, state: d ? d.state : null }); }
   if (a === 'put') {
